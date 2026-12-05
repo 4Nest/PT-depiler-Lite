@@ -221,7 +221,7 @@
         "displayPreferences": "搜索结果展示偏好",
         "pause": "暂停搜索队列",
         "retry": "重新搜索",
-        "retryFailed": "重新搜索失败的方案（如 @:resultParseStatus.unknownError , @:resultParseStatus.parseError , @:resultParseStatus.CFBlocked , @:resultParseStatus.needLogin ）",
+        "retryFailed": "重试失败的方案",
         "saveSnapshot": "保存搜索快照",
         "start": "开始搜索队列"
       },

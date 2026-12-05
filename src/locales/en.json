@@ -221,7 +221,7 @@
         "displayPreferences": "Search Results Display Preferences",
         "pause": "Pause search queue",
         "retry": "Retry Search",
-        "retryFailed": "Retry the failed search plans (such as @:resultParseStatus.unknownError, @:resultParseStatus.parseError, @:resultParseStatus.CFBlocked, @:resultParseStatus.needLogin)",
+        "retryFailed": "Retry failed plans",
         "saveSnapshot": "Save Search Snapshot",
         "start": "Start search queue"
       },

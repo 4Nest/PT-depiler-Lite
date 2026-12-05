@@ -1,5 +1,5 @@
 import PQueue from "p-queue";
-import { computed, markRaw } from "vue";
+import { computed, markRaw, toRaw } from "vue";
 import {
   definedFilters,
   EResultParseStatus,
@@ -98,6 +98,8 @@ export async function doSearchEntity(
   flush: boolean = false,
 ) {
   const solutionKey = `${siteId}|$|${searchEntryName}` as TSearchSolutionKey;
+  // 剥离 Vue/Pinia 响应式 Proxy，避免重试时 sendMessage 跨上下文序列化/克隆失败
+  const plainSearchEntry = JSON.parse(JSON.stringify(toRaw(searchEntry ?? {}))) as IAdvanceKeywordSearchConfig;
   let queuePriority = runtimeStore.search.searchPlan[solutionKey]?.queuePriority ?? 1;
 
   // 对重新搜索的，清除对应搜索方法的搜索结果
@@ -108,103 +110,132 @@ export async function doSearchEntity(
     );
     // 同步更新全局 Set，移除被删除项目的 uniqueId
     removedItems.forEach((item) => globalExistingIds.delete(item.uniqueId));
-    queuePriority -= 1; // 对重新搜索的，降低优先级
+    queuePriority = Math.max(0, queuePriority - 1); // 对重新搜索的降低优先级，但不低于 0
   }
 
-  runtimeStore.search.searchPlan[solutionKey] = {
+  const planEntry = {
     siteId,
     searchEntryName,
-    searchEntry,
+    searchEntry: plainSearchEntry,
     status: EResultParseStatus.waiting,
-    statusMsg: undefined,
+    statusMsg: undefined as string | undefined,
     queuePriority,
     count: 0,
+    queueAt: Date.now(),
   };
+  runtimeStore.search.searchPlan[solutionKey] = planEntry;
 
   // Search site by plan in queue
   console.log(`Add search ${solutionKey} to queue.`);
-  runtimeStore.search.searchPlan[solutionKey].queueAt = Date.now();
 
-  // noinspection ES6MissingAwait
-  searchQueue.add(
-    async () => {
-      const startAt = (runtimeStore.search.searchPlan[solutionKey].startAt = Date.now());
-      console.log(`search ${solutionKey} start at ${startAt}`);
-      runtimeStore.search.searchPlan[solutionKey].status = EResultParseStatus.working;
+  if (searchQueue.isPaused) {
+    searchQueue.start();
+  }
 
-      let searchKeyword = runtimeStore.search.searchKey ?? "";
-      if (configStore.searchEntity.treatTTQueryAsImdbSearch && searchKeyword.match(/^tt\d{7,8}/)) {
-        searchKeyword = "imdb|" + searchKeyword;
-      }
+  searchQueue
+    .add(
+      async () => {
+        const currentPlan = runtimeStore.search.searchPlan[solutionKey];
+        if (!currentPlan) return;
 
-      let imdbSearchKeywords;
-      if (searchKeyword.startsWith("imdb|")) {
-        imdbSearchKeywords = definedFilters.extImdbId(searchKeyword.replace("imdb|", ""));
-      }
+        const startAt = (currentPlan.startAt = Date.now());
+        console.log(`search ${solutionKey} start at ${startAt}`);
+        currentPlan.status = EResultParseStatus.working;
 
-      const {
-        status: searchStatus,
-        statusMsg: searchStatusMsg,
-        data: searchResult,
-      } = await sendMessage("getSiteSearchResult", {
-        keyword: searchKeyword,
-        siteId,
-        searchEntry,
-      });
-      console.log(
-        `success get search ${solutionKey} result, with code ${searchStatus}: ${searchStatusMsg ?? ""}`,
-        searchResult,
-      );
-      runtimeStore.search.searchPlan[solutionKey].status = searchStatus;
-      searchStatusMsg && (runtimeStore.search.searchPlan[solutionKey].statusMsg = searchStatusMsg);
+        let searchKeyword = runtimeStore.search.searchKey ?? "";
+        if (configStore.searchEntity.treatTTQueryAsImdbSearch && searchKeyword.match(/^tt\d{7,8}/)) {
+          searchKeyword = "imdb|" + searchKeyword;
+        }
 
-      // 优化：批量处理搜索结果，减少响应式更新次数
-      const newItems: ISearchResultTorrent[] = [];
+        let imdbSearchKeywords;
+        if (searchKeyword.startsWith("imdb|")) {
+          imdbSearchKeywords = definedFilters.extImdbId(searchKeyword.replace("imdb|", ""));
+        }
 
-      for (const item of searchResult) {
-        const rawId =
-          item.id !== undefined && item.id !== null && String(item.id).trim() !== ""
-            ? String(item.id)
-            : item.url || item.link || item.title || `${newItems.length}-${Math.random().toString(36).slice(2, 8)}`;
-        const itemUniqueId = `${item.site}-${rawId}`;
-        if (!globalExistingIds.has(itemUniqueId)) {
-          const searchResultItem = item as ISearchResultTorrent;
-          searchResultItem.uniqueId = itemUniqueId;
-          searchResultItem.solutionId = searchEntryName;
-          searchResultItem.solutionKey = solutionKey;
-          searchResultItem.status ??= ETorrentStatus.unknown; // 确保 status 字段有默认值，避免过滤器无法处理 undefined
+        try {
+          const {
+            status: searchStatus,
+            statusMsg: searchStatusMsg,
+            data: searchResult = [],
+          } = await sendMessage("getSiteSearchResult", {
+            keyword: searchKeyword,
+            siteId,
+            searchEntry: plainSearchEntry,
+          });
+          console.log(
+            `success get search ${solutionKey} result, with code ${searchStatus}: ${searchStatusMsg ?? ""}`,
+            searchResult,
+          );
 
-          if (imdbSearchKeywords && configStore.searchEntity.forceImdbIdMatchFilter && searchResultItem.ext_imdb) {
-            // extImdbId 内部按字符串做正则匹配，而 ext_imdb 的类型允许 number，这里统一转成字符串
-            if (definedFilters.extImdbId(String(searchResultItem.ext_imdb)) !== imdbSearchKeywords) {
-              continue;
+          // 若等待期间触发了新一轮全量搜索并清空了 plan，直接丢弃过期结果
+          const latestPlan = runtimeStore.search.searchPlan[solutionKey];
+          if (!latestPlan) return;
+
+          latestPlan.status = searchStatus;
+          latestPlan.statusMsg = searchStatusMsg || undefined;
+
+          // 优化：批量处理搜索结果，减少响应式更新次数
+          const newItems: ISearchResultTorrent[] = [];
+
+          for (const item of searchResult) {
+            const rawId =
+              item.id !== undefined && item.id !== null && String(item.id).trim() !== ""
+                ? String(item.id)
+                : item.url || item.link || item.title || `${newItems.length}-${Math.random().toString(36).slice(2, 8)}`;
+            const itemUniqueId = `${item.site}-${rawId}`;
+            if (!globalExistingIds.has(itemUniqueId)) {
+              const searchResultItem = item as ISearchResultTorrent;
+              searchResultItem.uniqueId = itemUniqueId;
+              searchResultItem.solutionId = searchEntryName;
+              searchResultItem.solutionKey = solutionKey;
+              searchResultItem.status ??= ETorrentStatus.unknown; // 确保 status 字段有默认值，避免过滤器无法处理 undefined
+
+              if (imdbSearchKeywords && configStore.searchEntity.forceImdbIdMatchFilter && searchResultItem.ext_imdb) {
+                // extImdbId 内部按字符串做正则匹配，而 ext_imdb 的类型允许 number，这里统一转成字符串
+                if (definedFilters.extImdbId(String(searchResultItem.ext_imdb)) !== imdbSearchKeywords) {
+                  continue;
+                }
+              }
+
+              newItems.push(markRaw(searchResultItem)); // 使用 markRaw 冻结对象，避免 Vue 创建响应式代理，提升性能
+              globalExistingIds.add(itemUniqueId);
             }
           }
 
-          newItems.push(markRaw(searchResultItem)); // 使用 markRaw 冻结对象，避免 Vue 创建响应式代理，提升性能
-          globalExistingIds.add(itemUniqueId);
+          // 批量添加新项目，减少响应式更新
+          if (newItems.length > 0) {
+            runtimeStore.search.searchResult.push(...newItems);
+          }
+
+          // 更新计数状态
+          const endAt = Date.now();
+          latestPlan.count = newItems.length;
+          latestPlan.endAt = endAt;
+          latestPlan.costTime = endAt - startAt;
+
+          // 直接向 advanceItemPropsRef.site 添加 siteId，而不是重新构造全部字典，以便于站点快速选择器更新
+          const sites = advanceItemPropsRef.value.site;
+          if (Array.isArray(sites) && !sites.includes(siteId)) {
+            sites.push(siteId);
+          }
+        } catch (err) {
+          console.error(`search ${solutionKey} failed:`, err);
+          const latestPlan = runtimeStore.search.searchPlan[solutionKey];
+          if (latestPlan) {
+            const endAt = Date.now();
+            latestPlan.status = EResultParseStatus.unknownError;
+            latestPlan.statusMsg = err instanceof Error ? err.message : String(err);
+            latestPlan.endAt = endAt;
+            latestPlan.costTime = endAt - startAt;
+          }
         }
-      }
-
-      // 批量添加新项目，减少响应式更新
-      if (newItems.length > 0) {
-        runtimeStore.search.searchResult.push(...newItems);
-      }
-
-      // 更新计数状态
-      const endAt = Date.now();
-      runtimeStore.search.searchPlan[solutionKey].count = newItems.length;
-      runtimeStore.search.searchPlan[solutionKey].endAt = endAt;
-      runtimeStore.search.searchPlan[solutionKey].costTime = endAt - startAt;
-
-      // 直接向 advanceItemPropsRef.site 添加 siteId，而不是重新构造全部字典，以便于站点快速选择器更新
-      const sites = advanceItemPropsRef.value.site;
-      if (Array.isArray(sites) && !sites.includes(siteId)) {
-        sites.push(siteId);
-      }
-    },
-    { priority: queuePriority, id: solutionKey },
-  );
+      },
+      { priority: queuePriority, id: solutionKey },
+    )
+    .catch((err) => {
+      // p-queue v10 在 clear() 时会 reject 等待中任务的 promise，吞掉取消型 rejection 避免控制台未捕获异常
+      console.debug(`search queue task ${solutionKey} aborted/rejected:`, err);
+    });
 }
 
 export async function doSearch(search: string, plan?: string, flush: boolean = true) {
@@ -212,6 +243,7 @@ export async function doSearch(search: string, plan?: string, flush: boolean = t
   const searchPlanKey = plan ?? runtimeStore.search.searchPlanKey ?? "default";
 
   if (flush) {
+    searchQueue.clear();
     runtimeStore.resetSearchData();
 
     try {
@@ -247,6 +279,9 @@ export async function doSearch(search: string, plan?: string, flush: boolean = t
 
   runtimeStore.search.startAt = Date.now();
   runtimeStore.search.isSearching = true;
+  if (searchQueue.isPaused) {
+    searchQueue.start();
+  }
 
   for (const { siteId, searchEntries } of searchSolution.solutions) {
     for (const [searchEntryName, searchEntry] of Object.entries(searchEntries)) {
@@ -264,6 +299,10 @@ export async function retrySearch(retryStatus: EResultParseStatus[] = defaultErr
     return;
   }
   console.log("Retrying search plans: ", shouldRetrySearchPlan);
+  runtimeStore.search.isSearching = true;
+  if (searchQueue.isPaused) {
+    searchQueue.start();
+  }
   for (const plan of shouldRetrySearchPlan) {
     await doSearchEntity(plan.siteId, plan.searchEntryName, plan.searchEntry, true);
   }

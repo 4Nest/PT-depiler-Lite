@@ -468,7 +468,7 @@ const hasActiveFilter = computed(() => Boolean((tableFilterRef.value ?? "").trim
         <div
           class="inline-flex items-center divide-x divide-border overflow-hidden rounded-md border border-border bg-background shadow-2xs"
         >
-          <Tooltip v-if="isSearchingParsed" :content="t('SearchEntity.index.action.start')">
+          <Tooltip v-if="isSearchingParsed" :content="t('SearchEntity.index.action.start')" side="bottom">
             <Button
               variant="ghost"
               size="sm"
@@ -478,7 +478,7 @@ const hasActiveFilter = computed(() => Boolean((tableFilterRef.value ?? "").trim
               <Play class="size-3.5" />
             </Button>
           </Tooltip>
-          <Tooltip v-else :content="t('SearchEntity.index.action.pause')">
+          <Tooltip v-else :content="t('SearchEntity.index.action.pause')" side="bottom">
             <Button
               variant="ghost"
               size="sm"
@@ -489,7 +489,11 @@ const hasActiveFilter = computed(() => Boolean((tableFilterRef.value ?? "").trim
             </Button>
           </Tooltip>
 
-          <Tooltip v-if="runtimeStore.search.isSearching" :content="t('SearchEntity.index.action.cancel')">
+          <Tooltip
+            v-if="runtimeStore.search.isSearching"
+            :content="t('SearchEntity.index.action.cancel')"
+            side="bottom"
+          >
             <Button
               variant="ghost"
               size="sm"
@@ -499,7 +503,7 @@ const hasActiveFilter = computed(() => Boolean((tableFilterRef.value ?? "").trim
               <Ban class="size-3.5" />
             </Button>
           </Tooltip>
-          <Tooltip v-else :content="t('SearchEntity.index.action.retry')">
+          <Tooltip v-else :content="t('SearchEntity.index.action.retry')" side="bottom">
             <Button
               variant="ghost"
               size="sm"
@@ -511,13 +515,18 @@ const hasActiveFilter = computed(() => Boolean((tableFilterRef.value ?? "").trim
             </Button>
           </Tooltip>
 
-          <Tooltip :content="t('SearchEntity.index.action.retryFailed')">
+          <Tooltip :content="t('SearchEntity.index.action.retryFailed')" side="bottom">
             <Button
               variant="ghost"
               size="sm"
               :disabled="searchPlanStatus.error === 0"
               class="h-8 rounded-none px-2.5 text-warning hover:bg-warning/10 hover:text-warning"
-              @click="() => retrySearch()"
+              @click="
+                () => {
+                  isSearchingParsed = false;
+                  void retrySearch();
+                }
+              "
             >
               <RotateCcw class="size-3.5" />
             </Button>
