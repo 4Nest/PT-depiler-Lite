@@ -5335,7 +5335,11 @@ function extractNexusSiteInfo(rows) {
     const tds = document.getElementsByClassName("heading");
     const ttgSubCell = findRowFollowByHeader(tds, /^(?:副标题|副標題|Small\s*Description)$/i);
     const ttgSizeCell = findRowFollowByHeader(tds, /^(?:大小|尺寸|Size)$/i) || tds[5]?.nextElementSibling;
-    download_link = tds[0]?.nextElementSibling?.firstElementChild?.href || extractNexusDownloadLink(rows);
+    download_link =
+      document.querySelector('a[href^="http"][href*="/dl/"]:not(.index):not([href*="/zip/"])')?.href ||
+      document.querySelector('a[href*="/dl/"]:not(.index):not([href*="/zip/"])')?.href ||
+      tds[0]?.nextElementSibling?.firstElementChild?.href ||
+      extractNexusDownloadLink(rows);
     torrent_size = getSize(ttgSizeCell?.innerText || "");
     torrent_description = extractCleanSubtitle(ttgSubCell);
     if (!torrent_description && torrent_name.includes("[")) {

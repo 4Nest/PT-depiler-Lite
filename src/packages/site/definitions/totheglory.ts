@@ -206,7 +206,15 @@ export const siteMetadata: ISiteMetadata = {
     selectors: {
       id: { selector: "a[tid]", attr: "tid" },
       title: { selector: "h1" },
-      link: { selector: 'td > a[href*="/dl/"][onclick*="copyToClip"]', attr: "href" },
+      // TTG 已移除下载锚点上的内联 onclick="copyToClip"，且不再保证直接挂在 td 下；
+      // 排掉无 passkey 的 a.index 及 zip 打包链，优先匹配带完整协议的 passkey 直链
+      link: {
+        selector: [
+          'a[href^="http"][href*="/dl/"]:not(.index):not([href*="/zip/"])',
+          'a[href*="/dl/"]:not(.index):not([href*="/zip/"])',
+        ],
+        attr: "href",
+      },
     },
   },
 
