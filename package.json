@@ -1,7 +1,7 @@
 {
   "name": "pt-depiler-lite",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "homepage": "https://github.com/4Nest/PT-depiler-Lite",
   "packageManager": "pnpm@12.10.1",
