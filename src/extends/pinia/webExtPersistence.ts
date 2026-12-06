@@ -112,7 +112,7 @@ declare module "pinia" {
   export interface PiniaCustomProperties {
     readonly $ready: Ref<boolean>;
 
-    $save(): Promise<void>;
+    $save(newState?: any, options?: { immediate?: boolean }): Promise<void>;
     $onReady(callback?: () => void): Promise<void>;
 
     /** 只注销本插件注册的存储监听器（不要覆盖 Pinia 内建的 `$dispose`） */
@@ -145,6 +145,22 @@ export function piniaWebExtPersistencePlugin(context: PiniaPluginContext) {
   /** 最近一次自己写进存储的序列化结果，用于识别 `storage.onChanged` 里自己的回声 */
   let lastWritten: string | undefined;
 
+  /** 与 chrome.storage 最近一次对齐时的顶级字段指纹，用于按脏字段增量合并，避免整份旧快照覆盖其它上下文改动 */
+  const syncedFingerprints: Record<string, string | undefined> = {};
+
+  function clonePlain<T>(value: T): T {
+    if (value === undefined || value === null || typeof value !== "object") {
+      return value;
+    }
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  function recordSyncedFingerprints(source: Record<string, unknown>) {
+    for (const stateKey of Object.keys(source)) {
+      syncedFingerprints[stateKey] = fingerprint(source[stateKey]);
+    }
+  }
+
   /** 恢复开始时的状态指纹：恢复完成时跳过「等待期间被应用改过」的字段 */
   const fingerprintsBeforeRestore = Object.fromEntries(
     Object.entries(store.$state as Record<string, unknown>).map(([stateKey, value]) => [stateKey, fingerprint(value)]),
@@ -157,19 +173,38 @@ export function piniaWebExtPersistencePlugin(context: PiniaPluginContext) {
     writeDefaults: writeDefaultState,
     onError: onRestoreError,
   }).then((value) => {
-    const restored: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    const restored: Record<string, unknown> =
+      value && typeof value === "object" ? { ...(value as Record<string, unknown>) } : {};
+    const applyKeys: string[] = [];
     for (const stateKey of Object.keys(restored)) {
       const changedWhileRestoring =
         stateKey in fingerprintsBeforeRestore &&
         fingerprint((store.$state as Record<string, unknown>)[stateKey]) !== fingerprintsBeforeRestore[stateKey];
       if (changedWhileRestoring) {
-        delete restored[stateKey]; // 应用已经改过 → 以应用为准
+        // 应用已在恢复期间改过该字段：保留远端旧指纹以便后续 $save 时识别为脏字段覆盖写入
+        syncedFingerprints[stateKey] = fingerprint(restored[stateKey]);
+      } else {
+        applyKeys.push(stateKey);
       }
     }
 
-    // 存储里可能是非对象值（早期版本 / 手工写入），别把 $patch 打崩
-    if (restored && typeof restored === "object") {
-      store.$patch(restored as typeof store.$state);
+    // 用函数式 $patch 精确替换顶级键，避免对象式 $patch 对嵌套字典的键删除不彻底
+    if (applyKeys.length > 0) {
+      store.$patch((state) => {
+        const target = state as Record<string, unknown>;
+        for (const stateKey of applyKeys) {
+          target[stateKey] = clonePlain(restored[stateKey]);
+        }
+      });
+    }
+
+    for (const stateKey of applyKeys) {
+      syncedFingerprints[stateKey] = fingerprint((store.$state as Record<string, unknown>)[stateKey]);
+    }
+    for (const stateKey of Object.keys(store.$state as Record<string, unknown>)) {
+      if (!(stateKey in syncedFingerprints)) {
+        syncedFingerprints[stateKey] = fingerprintsBeforeRestore[stateKey];
+      }
     }
 
     $ready.value = true;
@@ -183,6 +218,17 @@ export function piniaWebExtPersistencePlugin(context: PiniaPluginContext) {
     return restorePromise;
   };
 
+  /** 落盘间隔：短窗口内合并高频连续操作，同时避免页面快速关闭导致丢写 */
+  const SAVE_DELAY_MS = 150;
+
+  /** 窗口内累计的「最新状态」；窗口结束时只取这一份 */
+  let pendingState: typeof store.$state | undefined;
+  /** 本轮等待者：本轮真正落盘（或失败）后统一 resolve，`await $save()` 才不会提前返回 */
+  let pendingResolvers: Array<() => void> = [];
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 正在 writeChain 中异步落盘的任务数 */
+  let inFlightWrites = 0;
+
   function onChanged(changes: Record<string, chrome.storage.StorageChange>, areaName: string) {
     if (areaName !== storageArea || !Object.hasOwn(changes, key)) {
       return;
@@ -195,32 +241,57 @@ export function piniaWebExtPersistencePlugin(context: PiniaPluginContext) {
     }
 
     if (newValue && typeof newValue === "object") {
-      store.$patch(newValue as Parameters<typeof store.$patch>[0]);
+      const incoming = newValue as Record<string, unknown>;
+      const currentState = store.$state as Record<string, unknown>;
+      const hasPendingSave = saveTimer !== undefined || pendingState !== undefined || inFlightWrites > 0;
+      const keysToApply: string[] = [];
+
+      for (const stateKey of Object.keys(incoming)) {
+        const incomingFp = fingerprint(incoming[stateKey]);
+        const currentFp = fingerprint(currentState[stateKey]);
+        const isLocalDirty = stateKey in syncedFingerprints && currentFp !== syncedFingerprints[stateKey];
+        // 若本上下文有未落盘改动，绝不用外部旧值冲掉本上下文脏字段，只更新基线指纹留待合并写入
+        if (hasPendingSave && isLocalDirty) {
+          syncedFingerprints[stateKey] = incomingFp;
+          continue;
+        }
+        if (currentFp !== incomingFp) {
+          keysToApply.push(stateKey);
+        } else {
+          syncedFingerprints[stateKey] = incomingFp;
+        }
+      }
+
+      if (keysToApply.length > 0) {
+        store.$patch((state) => {
+          const target = state as Record<string, unknown>;
+          for (const stateKey of keysToApply) {
+            target[stateKey] = clonePlain(incoming[stateKey]);
+          }
+        });
+        for (const stateKey of keysToApply) {
+          syncedFingerprints[stateKey] = fingerprint(incoming[stateKey]);
+        }
+      }
     }
   }
 
   chrome.storage.onChanged.addListener(onChanged);
 
-  /** 落盘间隔：同一窗口内最多写一次（窗口结束时写最后一份状态） */
-  const SAVE_DELAY_MS = 1_000;
-
-  /** 窗口内累计的「最新状态」；窗口结束时只取这一份 */
-  let pendingState: typeof store.$state | undefined;
-  /** 本轮等待者：本轮真正落盘（或失败）后统一 resolve，`await $save()` 才不会提前返回 */
-  let pendingResolvers: Array<() => void> = [];
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
-
   /**
    * 写入串行链：同一 store 的写入依次执行。
-   * 节流只保证「每个窗口最多触发一次」，但单次 `chrome.storage.set` 可能慢于 1000ms，
+   * 节流只保证「每个窗口最多触发一次」，但单次 `chrome.storage.set` 可能慢于窗口，
    * 只有链起来才能保证慢写时仍是「后写覆盖前写」而不是两个写并发乱序。
    * 链上的任务自己吞掉异常，所以这条链永远不会 reject。
    */
   let writeChain: Promise<void> = Promise.resolve();
 
-  /** 窗口结束：把最新状态排进写链，等它真正落盘后统一 resolve 本轮等待者 */
+  /** 窗口结束：按脏顶级字段与存储最新值合并落盘，避免整份旧快照覆盖其它上下文的新改动 */
   const flushPendingSave = () => {
-    saveTimer = undefined;
+    if (saveTimer !== undefined) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
     const state = pendingState;
     const resolvers = pendingResolvers;
     pendingState = undefined;
@@ -231,33 +302,97 @@ export function piniaWebExtPersistencePlugin(context: PiniaPluginContext) {
       return;
     }
 
+    inFlightWrites += 1;
     writeChain = writeChain.then(async () => {
       try {
         // 恢复完成前不要写：此时 store 还是默认状态，写进去就把存储里的数据覆盖了
         await restorePromise;
-        const serialized = JSON.stringify(state);
+        const localSnapshot = clonePlain(state as Record<string, unknown>);
+
+        const { [key]: latestRaw } = await chrome.storage[storageArea].get(key);
+        let toWrite: Record<string, unknown>;
+        const externalUpdates: string[] = [];
+
+        if (latestRaw && typeof latestRaw === "object" && !Array.isArray(latestRaw)) {
+          const latestObj = latestRaw as Record<string, unknown>;
+          const merged: Record<string, unknown> = { ...latestObj };
+          const dirtyKeys = new Set<string>();
+
+          for (const stateKey of Object.keys(localSnapshot)) {
+            const localFp = fingerprint(localSnapshot[stateKey]);
+            if (!(stateKey in syncedFingerprints) || localFp !== syncedFingerprints[stateKey]) {
+              dirtyKeys.add(stateKey);
+              merged[stateKey] = localSnapshot[stateKey];
+            }
+          }
+
+          // 若无任何字段相对基线有差异（例如全量显式触发持久化），则按全量写入保底
+          if (dirtyKeys.size === 0) {
+            toWrite = localSnapshot;
+          } else {
+            toWrite = merged;
+            for (const stateKey of Object.keys(latestObj)) {
+              if (!dirtyKeys.has(stateKey)) {
+                const currentFp = fingerprint((store.$state as Record<string, unknown>)[stateKey]);
+                const remoteFp = fingerprint(latestObj[stateKey]);
+                if (currentFp !== remoteFp) {
+                  externalUpdates.push(stateKey);
+                }
+              }
+            }
+          }
+        } else {
+          toWrite = localSnapshot;
+        }
+
+        const serialized = JSON.stringify(toWrite);
         lastWritten = serialized; // 复用这次序列化结果做回声指纹，不额外开销
         await chrome.storage[storageArea].set({ [key]: JSON.parse(serialized) });
+
+        // 将其它上下文写入的非脏字段同步回本上下文，并刷新全部已同步指纹
+        if (externalUpdates.length > 0) {
+          store.$patch((s) => {
+            const target = s as Record<string, unknown>;
+            for (const stateKey of externalUpdates) {
+              target[stateKey] = clonePlain(toWrite[stateKey]);
+            }
+          });
+        }
+        recordSyncedFingerprints(toWrite);
       } catch (e) {
         console.error(`[PTD] 保存 store "${store.$id}" 失败：`, e);
       } finally {
+        inFlightWrites = Math.max(0, inFlightWrites - 1);
         resolvers.forEach((resolve) => resolve());
       }
     });
   };
 
   /**
-   * 1000ms 窗口内的重复调用合并成一次落盘（trailing 边缘）。
-   * 拖拽排序、连续切换开关这类高频交互里，`$save()` 的调用次数远多于实际需要落盘的次数。
+   * 150ms 窗口内的重复调用合并成一次落盘（trailing 边缘）；
+   * 关键表单提交可传 `{ immediate: true }` 立即落盘，避免刚点保存就关页丢数据。
    */
-  const $save = (newState = store.$state) =>
+  const $save = (newState = store.$state, options?: { immediate?: boolean }) =>
     new Promise<void>((resolve) => {
       pendingState = newState;
       pendingResolvers.push(resolve);
+      if (options?.immediate) {
+        flushPendingSave();
+        return;
+      }
       if (saveTimer === undefined) {
         saveTimer = setTimeout(flushPendingSave, SAVE_DELAY_MS);
       }
     });
+
+  const handlePageHide = () => {
+    if (saveTimer !== undefined || pendingState !== undefined) {
+      flushPendingSave();
+    }
+  };
+  if (typeof globalThis.addEventListener === "function") {
+    globalThis.addEventListener("pagehide", handlePageHide);
+  }
 
   if (autoSaveType && Array.isArray(autoSaveType)) {
     store.$subscribe((mutation, state: any) => {
@@ -273,7 +408,13 @@ export function piniaWebExtPersistencePlugin(context: PiniaPluginContext) {
    * → 无限递归（现在没有调用点，但一旦有人清理 store 就栈溢出）。
    */
   const $disposeWebExt = () => {
+    if (saveTimer !== undefined || pendingState !== undefined) {
+      flushPendingSave();
+    }
     chrome.storage.onChanged.removeListener(onChanged);
+    if (typeof globalThis.removeEventListener === "function") {
+      globalThis.removeEventListener("pagehide", handlePageHide);
+    }
   };
 
   return { $disposeWebExt, $save, $ready, $onReady };

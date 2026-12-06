@@ -524,7 +524,7 @@ export default class QBittorrent extends AbstractBittorrentClient<TorrentClientC
     const addResult = { success: false } as CAddTorrentResult;
 
     const formData = new FormData();
-    const advanceAddTorrentOptions = (options.advanceAddTorrentOptions ?? {}) as Record<
+    const advanceAddTorrentOptions = { ...(options.advanceAddTorrentOptions ?? {}) } as Record<
       TQBittorrentAdvanceAddTorrentOptionsKey,
       any
     >;

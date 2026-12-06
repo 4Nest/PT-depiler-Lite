@@ -227,12 +227,68 @@ function openCustomForDownloader(downloader: IDownloaderMetadata) {
   quickSendToClient.value = false;
 }
 
+function cloneAdvanceOptions(downloader?: IDownloaderMetadata): Record<string, any> {
+  return cloneDeep(toRaw(downloader?.advanceAddTorrentOptions ?? {}));
+}
+
+function getAdvanceBooleanOption(key: string, defaultValue?: unknown): boolean {
+  const val = addTorrentOptions.value.advanceAddTorrentOptions?.[key];
+  return typeof val === "boolean" ? val : Boolean(defaultValue);
+}
+
+function setAdvanceOption(key: string, value: unknown) {
+  addTorrentOptions.value.advanceAddTorrentOptions = {
+    ...(addTorrentOptions.value.advanceAddTorrentOptions ?? {}),
+    [key]: value,
+  };
+}
+
+const isSavingAdvanceDefault = ref(false);
+const hasAdvanceOptionsDiff = computed(() => {
+  const opts = selectedDownloaderMetadata.value?.advanceAddTorrentOptions ?? [];
+  const downloaderId = selectedDownloader.value?.id;
+  if (!downloaderId || opts.length === 0) return false;
+  const saved = metadataStore.downloaders[downloaderId]?.advanceAddTorrentOptions ?? {};
+  const current = addTorrentOptions.value.advanceAddTorrentOptions ?? {};
+  return opts.some((opt: { key: string; type: string; defaultValue?: unknown }) => {
+    if (opt.type === "boolean") {
+      return (
+        Boolean(saved[opt.key] ?? opt.defaultValue ?? false) !== Boolean(current[opt.key] ?? opt.defaultValue ?? false)
+      );
+    }
+    return (saved[opt.key] ?? opt.defaultValue ?? "") !== (current[opt.key] ?? opt.defaultValue ?? "");
+  });
+});
+
+async function saveAdvanceOptionsAsDefault() {
+  const downloaderId = selectedDownloader.value?.id;
+  if (!downloaderId || isSavingAdvanceDefault.value) return;
+  isSavingAdvanceDefault.value = true;
+  try {
+    const nextAdvance = cloneDeep(toRaw(addTorrentOptions.value.advanceAddTorrentOptions ?? {}));
+    await metadataStore.simplePatch("downloaders", downloaderId, "advanceAddTorrentOptions", nextAdvance);
+    if (metadataStore.lastDownloader?.id === downloaderId && metadataStore.lastDownloader.options) {
+      await metadataStore.setLastDownloader({
+        ...cloneDeep(toRaw(metadataStore.lastDownloader)),
+        options: {
+          ...cloneDeep(toRaw(metadataStore.lastDownloader.options)),
+          advanceAddTorrentOptions: cloneDeep(nextAdvance),
+        },
+      });
+    }
+    selectedDownloader.value = metadataStore.downloaders[downloaderId] ?? selectedDownloader.value;
+    runtimeStore.showSnackbar(t("SentToDownloaderDialog.advanceOptionsSavedAsDefault"), { color: "success" });
+  } finally {
+    isSavingAdvanceDefault.value = false;
+  }
+}
+
 function restoreAddTorrentOptions(downloader?: IDownloaderMetadata) {
   addTorrentOptions.value.localDownload = true;
   addTorrentOptions.value.addAtPaused = !(downloader?.feature?.DefaultAutoStart ?? true);
   addTorrentOptions.value.savePath = "";
   addTorrentOptions.value.label = "";
-  addTorrentOptions.value.advanceAddTorrentOptions = downloader?.advanceAddTorrentOptions ?? {};
+  addTorrentOptions.value.advanceAddTorrentOptions = cloneAdvanceOptions(downloader);
 }
 
 watch(selectedDownloader, (value) => {
@@ -254,10 +310,9 @@ async function sendToDownloader() {
 
   // 保存此次选择记录（默认推送不保存）
   if (!isDefaultSend && configStore.download.saveLastDownloader) {
-    // noinspection ES6MissingAwait
-    metadataStore.setLastDownloader({
+    await metadataStore.setLastDownloader({
       id: selectedDownloader.value.id,
-      options: plainOptions,
+      options: cloneDeep(plainOptions),
     });
   }
 
@@ -277,7 +332,7 @@ function quickSendToDownloader(downloader: IDownloaderMetadata, path: string = "
 
   addTorrentOptions.value.localDownload = true;
   addTorrentOptions.value.addAtPaused = !(downloader.feature?.DefaultAutoStart ?? true);
-  addTorrentOptions.value.advanceAddTorrentOptions = downloader.advanceAddTorrentOptions ?? {};
+  addTorrentOptions.value.advanceAddTorrentOptions = cloneAdvanceOptions(downloader);
   addTorrentOptions.value.savePath = path || "";
   addTorrentOptions.value.label = activeTags.join(",");
 
@@ -308,9 +363,16 @@ function applyDefaultOrLastDownloader() {
   }
 
   if (matchedLast && metadataStore.lastDownloader?.options) {
-    addTorrentOptions.value = cloneDeep(
-      toMerged(toRaw(addTorrentOptions.value), toRaw(metadataStore.lastDownloader.options)),
-    ) as Required<Omit<CAddTorrentOptions, "localDownloadOption">>;
+    const baseOptions = cloneDeep(toRaw(addTorrentOptions.value));
+    const lastOptions = cloneDeep(toRaw(metadataStore.lastDownloader.options));
+    const mergedAdvance = {
+      ...(baseOptions.advanceAddTorrentOptions ?? {}),
+      ...(lastOptions.advanceAddTorrentOptions ?? {}),
+    };
+    addTorrentOptions.value = cloneDeep(toMerged(baseOptions, lastOptions)) as Required<
+      Omit<CAddTorrentOptions, "localDownloadOption">
+    >;
+    addTorrentOptions.value.advanceAddTorrentOptions = mergedAdvance;
   }
 }
 
@@ -759,13 +821,25 @@ function dialogLeave() {
               v-if="(selectedDownloaderMetadata?.advanceAddTorrentOptions ?? []).length > 0"
               class="flex flex-col gap-1.5"
             >
-              <div class="flex items-center gap-1.5 px-0.5">
-                <span class="text-xs font-medium text-muted-foreground">{{ t("common.advancedSettings") }}</span>
-                <span
-                  class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+              <div class="flex items-center justify-between gap-2 px-0.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-medium text-muted-foreground">{{ t("common.advancedSettings") }}</span>
+                  <span
+                    class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+                  >
+                    {{ selectedDownloaderMetadata.advanceAddTorrentOptions.length }}
+                  </span>
+                </div>
+                <button
+                  v-if="hasAdvanceOptionsDiff"
+                  type="button"
+                  :disabled="isSavingAdvanceDefault"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
+                  @click="saveAdvanceOptionsAsDefault"
                 >
-                  {{ selectedDownloaderMetadata.advanceAddTorrentOptions.length }}
-                </span>
+                  <Check class="size-3" />
+                  <span>{{ t("SentToDownloaderDialog.saveAsDownloaderDefault") }}</span>
+                </button>
               </div>
               <div
                 class="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border/80 bg-border/60 min-[641px]:grid-cols-2"
@@ -781,7 +855,18 @@ function dialogLeave() {
                       <HelpCircle class="size-3.5 shrink-0 text-muted-foreground/75" />
                     </Tooltip>
                   </div>
-                  <Switch v-model="addTorrentOptions.advanceAddTorrentOptions![opt.key]" />
+                  <Switch
+                    v-if="opt.type === 'boolean'"
+                    :model-value="getAdvanceBooleanOption(opt.key, opt.defaultValue)"
+                    @update:model-value="(v) => setAdvanceOption(opt.key, Boolean(v))"
+                  />
+                  <Input
+                    v-else
+                    :model-value="addTorrentOptions.advanceAddTorrentOptions?.[opt.key] ?? opt.defaultValue ?? ''"
+                    :type="opt.type === 'number' ? 'number' : 'text'"
+                    class="h-7 w-28 text-xs"
+                    @update:model-value="(v) => setAdvanceOption(opt.key, opt.type === 'number' ? Number(v) : v)"
+                  />
                 </div>
               </div>
             </div>

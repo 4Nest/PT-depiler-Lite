@@ -314,6 +314,8 @@
     "pauseOnAdd": "添加时默认暂停",
     "pauseOnAddDesc": "添加到客户端后保持暂停状态",
     "quickMode": "快捷直推",
+    "saveAsDownloaderDefault": "设为默认",
+    "advanceOptionsSavedAsDefault": "已保存为下载器默认高级选项",
     "savePath": "保存路径",
     "savePathHint": "不设置则为该下载服务器的默认路径",
     "selectDownloader": "选择下载器",

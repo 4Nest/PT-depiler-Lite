@@ -384,7 +384,7 @@ export default class Deluge extends AbstractBittorrentClient {
     const delugeOptions: any = {
       add_paused: options.addAtPaused ?? false,
     };
-    const advanceAddTorrentOptions = (options.advanceAddTorrentOptions ?? {}) as Record<
+    const advanceAddTorrentOptions = { ...(options.advanceAddTorrentOptions ?? {}) } as Record<
       TDelugeAdvanceAddTorrentOptionsKey,
       any
     >;

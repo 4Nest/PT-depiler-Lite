@@ -47,7 +47,10 @@ export function sendTorrentToDownloader(
     const promises = [];
 
     for (const torrent of torrentItems) {
-      const realAddTorrentOptions: Partial<CAddTorrentOptions> = { ...addTorrentOptions };
+      const realAddTorrentOptions: Partial<CAddTorrentOptions> = {
+        ...addTorrentOptions,
+        advanceAddTorrentOptions: { ...(addTorrentOptions.advanceAddTorrentOptions ?? {}) },
+      };
 
       const replaceMap: Record<string, string> = {
         "torrent.title": torrent.title ?? "",

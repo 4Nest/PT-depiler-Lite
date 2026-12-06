@@ -9,7 +9,7 @@
  */
 
 import axiosRaw from "axios";
-import { get, set } from "es-toolkit/compat";
+import { get } from "es-toolkit/compat";
 
 import { sendMessage } from "@/messages.ts";
 import { setupReplaceUnsafeHeader } from "~/extends/axios/replaceUnsafeHeader.ts";
@@ -35,9 +35,11 @@ export async function store(
   value: any,
   field: keyof ISiteUserConfig = "runtimeSettings",
 ): Promise<void> {
-  const metadataStore = (await sendMessage("getExtStorage", "metadata")) as IMetadataPiniaStorageSchema;
-  set(metadataStore, `sites.${siteId}.${field}.${key}`, value);
-  await sendMessage("setExtStorage", { key: "metadata", value: metadataStore });
+  await sendMessage("patchExtStorage", {
+    key: "metadata",
+    path: ["sites", siteId, String(field), key],
+    value,
+  });
 }
 
 export async function retrieve<T extends any>(

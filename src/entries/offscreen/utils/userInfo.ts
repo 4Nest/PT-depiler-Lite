@@ -108,11 +108,8 @@ export async function setSiteLastUserInfo(userData: IUserInfo) {
     logger({ msg: `setSiteLastUserInfo for ${userData.site}`, data: userData });
     const site = userData.site;
 
-    // 存储用户信息到 metadata 中（ pinia/webExtPersistence 会自动同步该部分信息 ）
-    const metadataStore = ((await sendMessage("getExtStorage", "metadata")) ?? {}) as IMetadataPiniaStorageSchema;
-    (metadataStore as IMetadataPiniaStorageSchema).lastUserInfo ??= {};
-    (metadataStore as IMetadataPiniaStorageSchema).lastUserInfo[site] = userData;
-    await sendMessage("setExtStorage", { key: "metadata", value: metadataStore });
+    // 仅原子更新 metadata.lastUserInfo[site]，避免读取-改写整份 metadata 时把并发修改的 downloaders/sites 覆盖回旧快照
+    await sendMessage("patchExtStorage", { key: "metadata", path: ["lastUserInfo", site], value: userData });
 
     // 存储用户信息到 userInfo 中（仅当获取成功时）
     if (userData.status === EResultParseStatus.success) {

@@ -86,6 +86,19 @@ const advanceAccordionItems = computed(() => {
   ];
 });
 
+function getAdvanceBooleanOption(key: string, defaultValue?: unknown): boolean {
+  const val = clientConfig.value?.advanceAddTorrentOptions?.[key];
+  return typeof val === "boolean" ? val : Boolean(defaultValue);
+}
+
+function setAdvanceOption(key: string, value: unknown) {
+  if (!clientConfig.value) return;
+  clientConfig.value.advanceAddTorrentOptions = {
+    ...(clientConfig.value.advanceAddTorrentOptions ?? {}),
+    [key]: value,
+  };
+}
+
 async function checkConnect() {
   if (formValid.value && clientConfig.value) {
     const client = await getDownloader(clientConfig.value);
@@ -258,14 +271,19 @@ async function checkConnect() {
                 <Label :for="`adv-${opt.key}`" class="cursor-pointer text-xs font-medium">{{ opt.name }}</Label>
                 <p v-if="opt.description" class="text-[11px] text-muted-foreground">{{ opt.description }}</p>
               </div>
-              <Switch :id="`adv-${opt.key}`" v-model="clientConfig.advanceAddTorrentOptions![opt.key]" />
+              <Switch
+                :id="`adv-${opt.key}`"
+                :model-value="getAdvanceBooleanOption(opt.key, opt.defaultValue)"
+                @update:model-value="(v) => setAdvanceOption(opt.key, Boolean(v))"
+              />
             </div>
             <div v-else class="space-y-1.5">
               <Label :for="`adv-${opt.key}`" class="text-xs font-medium">{{ opt.name }}</Label>
               <Input
                 :id="`adv-${opt.key}`"
-                v-model="clientConfig.advanceAddTorrentOptions![opt.key]"
+                :model-value="clientConfig.advanceAddTorrentOptions?.[opt.key] ?? opt.defaultValue ?? ''"
                 :type="opt.type === 'number' ? 'number' : 'text'"
+                @update:model-value="(v) => setAdvanceOption(opt.key, opt.type === 'number' ? Number(v) : v)"
               />
               <p v-if="opt.description" class="text-[11px] text-muted-foreground">{{ opt.description }}</p>
             </div>

@@ -66,8 +66,8 @@ function onEnter() {
   }
 }
 
-function save() {
-  metadataStore.simplePatch("downloaders", clientId, "excludedSites", excludedSites.value);
+async function save() {
+  await metadataStore.simplePatch("downloaders", clientId, "excludedSites", [...excludedSites.value]);
   showDialog.value = false;
 }
 </script>

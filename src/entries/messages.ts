@@ -39,6 +39,7 @@ interface ProtocolMap extends TMessageMap {
   // 1.2 chrome.storage
   getExtStorage<T extends TExtensionStorageKey>(key: T): IExtensionStorageSchema[T];
   setExtStorage<T extends TExtensionStorageKey>(data: { key: T; value: IExtensionStorageSchema[T] }): void;
+  patchExtStorage<T extends TExtensionStorageKey>(data: { key: T; path: string[]; value: unknown }): void;
 
   // 1.3 chrome.declarativeNetRequest
   updateDNRSessionRules(data: { rule: chrome.declarativeNetRequest.Rule; extOnly?: boolean }): void;

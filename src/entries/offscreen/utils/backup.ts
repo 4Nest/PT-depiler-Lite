@@ -140,11 +140,13 @@ export async function exportBackupData(
     backupServerInstance.setEncryptionKey(encryptionKey);
     const backupStatus = await backupServerInstance.addFile(backupFilename, backupData);
 
-    // 更新最后一次备份时间
+    // 更新最后一次备份时间（原子更新叶子字段，不覆写整份 metadata）
     if (backupStatus) {
-      const metadataStore = (await sendMessage("getExtStorage", "metadata")) as IMetadataPiniaStorageSchema;
-      metadataStore.backupServers[backupServerId].lastBackupAt = new Date().getTime();
-      await sendMessage("setExtStorage", { key: "metadata", value: metadataStore });
+      await sendMessage("patchExtStorage", {
+        key: "metadata",
+        path: ["backupServers", backupServerId, "lastBackupAt"],
+        value: new Date().getTime(),
+      });
 
       // 备份成功后，按照保留策略清理历史备份
       await applyBackupRetention(backupServerId, backupFilename).catch((e) => {

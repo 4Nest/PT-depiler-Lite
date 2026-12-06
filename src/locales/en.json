@@ -314,6 +314,8 @@
     "pauseOnAdd": "Pause on add by default",
     "pauseOnAddDesc": "Keep torrent paused after adding to client",
     "quickMode": "Quick Push",
+    "saveAsDownloaderDefault": "Save as default",
+    "advanceOptionsSavedAsDefault": "Saved as downloader default advanced options",
     "savePath": "Save Path",
     "savePathHint": "Leave empty to use the downloader's default path",
     "selectDownloader": "Select Downloader",

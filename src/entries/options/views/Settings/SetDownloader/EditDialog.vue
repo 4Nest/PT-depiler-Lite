@@ -32,9 +32,9 @@ function dialogEnter() {
   }
 }
 
-function editClientConfig() {
+async function editClientConfig() {
   if (!clientConfig.value) return;
-  metadataStore.addDownloader(clientConfig.value);
+  await metadataStore.addDownloader(clientConfig.value);
   showDialog.value = false;
 }
 </script>

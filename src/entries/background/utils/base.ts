@@ -37,13 +37,42 @@ onMessage("downloadFile", async ({ data: downloadOptions }) => {
   return await chrome.downloads.download(downloadOptions);
 });
 
+const storageWriteChains = new Map<string, Promise<void>>();
+
+function enqueueStorageWrite(key: string, task: () => Promise<void>): Promise<void> {
+  const prev = storageWriteChains.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  storageWriteChains.set(key, next);
+  return next;
+}
+
 // @ts-ignore
 onMessage("getExtStorage", async ({ data: key }) => {
   return await extStorage.getItem(key);
 });
 
 onMessage("setExtStorage", async ({ data: { key, value } }) => {
-  await extStorage.setItem(key, value);
+  await enqueueStorageWrite(String(key), async () => {
+    await extStorage.setItem(key, value);
+  });
+});
+
+onMessage("patchExtStorage", async ({ data: { key, path, value } }) => {
+  await enqueueStorageWrite(String(key), async () => {
+    if (!Array.isArray(path) || path.length === 0) return;
+    const raw = (await extStorage.getItem(key)) ?? {};
+    const root: Record<string, any> =
+      raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, any>) } : {};
+    let cursor: Record<string, any> = root;
+    for (let i = 0; i < path.length - 1; i++) {
+      const seg = path[i];
+      const next = cursor[seg];
+      cursor[seg] = next && typeof next === "object" && !Array.isArray(next) ? { ...next } : {};
+      cursor = cursor[seg];
+    }
+    cursor[path[path.length - 1]] = value;
+    await extStorage.setItem(key, root as any);
+  });
 });
 
 /**

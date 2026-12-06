@@ -355,7 +355,7 @@ export const useMetadataStore = defineStore("metadata", {
       Value extends IMetadataPiniaStorageSchema[Field][Id][Key],
     >(schemaKey: Field, id: Id, key: Key | string, value: Value | any) {
       set(this[schemaKey][id], key, value);
-      await this.$save();
+      await this.$save(undefined, { immediate: true });
     },
 
     async addSite(siteId: TSiteID, siteConfig: ISiteUserConfig, options?: { reBuildMap?: boolean }) {
@@ -504,14 +504,21 @@ export const useMetadataStore = defineStore("metadata", {
     },
 
     async addDownloader(downloaderConfig: IDownloaderMetadata) {
-      delete downloaderConfig.valid;
-      this.downloaders[downloaderConfig.id] = downloaderConfig;
-      await this.$save();
+      const cloned = JSON.parse(JSON.stringify(downloaderConfig)) as IDownloaderMetadata;
+      delete cloned.valid;
+      this.downloaders[cloned.id] = cloned;
+      // 下载器配置显式保存后，同步更新同 ID 的上次推送高级选项缓存，防止旧缓存覆盖新默认配置
+      if (this.lastDownloader?.id === cloned.id && this.lastDownloader.options) {
+        this.lastDownloader.options.advanceAddTorrentOptions = JSON.parse(
+          JSON.stringify(cloned.advanceAddTorrentOptions ?? {}),
+        );
+      }
+      await this.$save(undefined, { immediate: true });
     },
 
     async removeDownloader(downloaderId: TDownloaderKey) {
       delete this.downloaders[downloaderId];
-      await this.$save();
+      await this.$save(undefined, { immediate: true });
     },
 
     async setLastSearchFilter(filter: string) {
@@ -520,8 +527,8 @@ export const useMetadataStore = defineStore("metadata", {
     },
 
     async setLastDownloader(downloader: IMetadataPiniaStorageSchema["lastDownloader"]) {
-      this.lastDownloader = downloader;
-      await this.$save();
+      this.lastDownloader = downloader ? JSON.parse(JSON.stringify(downloader)) : {};
+      await this.$save(undefined, { immediate: true });
     },
 
     async addBackupServer(backupServerConfig: IBackupServerMetadata) {

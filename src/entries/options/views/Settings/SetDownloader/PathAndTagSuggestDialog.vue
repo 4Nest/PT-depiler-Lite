@@ -173,9 +173,14 @@ function appendTagVariable(token: string) {
   suggestTagInput.value = suggestTagInput.value ? `${suggestTagInput.value}${token}` : token;
 }
 
-function saveClientConfig() {
+async function saveClientConfig() {
   if (!clientConfig.value) return;
-  metadataStore.addDownloader(clientConfig.value);
+  const latest = metadataStore.downloaders[clientConfig.value.id] ?? clientConfig.value;
+  await metadataStore.addDownloader({
+    ...latest,
+    suggestFolders: [...(clientConfig.value.suggestFolders ?? [])],
+    suggestTags: [...(clientConfig.value.suggestTags ?? [])],
+  });
   showDialog.value = false;
 }
 </script>
