@@ -67,8 +67,9 @@ export interface IConfigPiniaStorageSchema {
   contentScript: {
     enabled: boolean; // 是否启用 contentScript
     allowExceptionSites: boolean; // 是否允许在 contentScript 中排除站点（即站点不显示侧边栏）
+    disabledHosts?: string[]; // 用户在站点页面一键「永久关闭」侧边栏的域名列表（对公有站与私有站均生效）
 
-    position: { x: number; y: number }; // 图标位置（运行时配置，用户不可以直接编辑）
+    position: { x: number; y: number; side?: "left" | "right"; yRatio?: number }; // 贴边吸附位置（运行时配置）
 
     applyTheme: boolean; // 是否响应主题样式
     defaultOpenSpeedDial: boolean; // 是否默认打开按钮

@@ -532,6 +532,8 @@
       "confirmTwoStep": "Require two-step confirmation for batch copy, local download, etc. on torrent list pages",
       "contentScript": "Content Script (Site Sidebar, etc.)",
       "contentScriptWarning": "After enabling or disabling related features, save settings and refresh the site page for changes to take effect.",
+      "disabledHosts": "Permanently hidden sites",
+      "restoreHost": "Restore",
       "dataTable": "Data Table",
       "displayMode": {
         "auto": "Auto (Follow Browser or System)",
@@ -997,6 +999,10 @@
     "copyLinkSuccess": "Download link copied to clipboard",
     "favoriteTorrent": "Add this torrent to favorites",
     "favoriteTorrents": "Add torrents to favorites",
+    "hideForever": "Hide forever",
+    "hideOnce": "Hide once",
+    "hiddenForeverToast": "Sidebar permanently hidden on {0}",
+    "hiddenOnceToast": "Hidden for this page. Refresh to restore.",
     "noTorrentParsed": "No torrents found on this page",
     "openPTD": "Open PTD",
     "parsePageFailed": "Page parsing failed",
@@ -1004,7 +1010,8 @@
     "pushTo": "Push to...",
     "pushToDefault": "Push to Default Downloader",
     "pushToDownloader": "Push to Downloader",
-    "quickSearch": "Quick Search"
+    "quickSearch": "Quick Search",
+    "undo": "Undo"
   },
   "downloaderLabel": {
     "localDownload": "Local Download"

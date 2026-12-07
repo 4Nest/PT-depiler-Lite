@@ -532,6 +532,8 @@
       "confirmTwoStep": "对种子列表页批量复制、本地下载等操作需要二步确认",
       "contentScript": "内容脚本（站点侧边栏等）",
       "contentScriptWarning": "启用或禁用相关功能后需要保存设置，并刷新站点页面才能生效。",
+      "disabledHosts": "已永久关闭的站点",
+      "restoreHost": "恢复显示",
       "dataTable": "数据表格",
       "displayMode": {
         "auto": "跟随系统",
@@ -994,6 +996,10 @@
     "copyLinkSuccess": "下载链接已复制到剪贴板",
     "favoriteTorrent": "收藏当前种子",
     "favoriteTorrents": "收藏种子",
+    "hideForever": "永久关闭",
+    "hideOnce": "本次关闭",
+    "hiddenForeverToast": "已在 {0} 永久关闭侧边栏",
+    "hiddenOnceToast": "已本次隐藏，刷新页面可恢复",
     "noTorrentParsed": "未解析到当前页面种子",
     "openPTD": "打开PTD",
     "parsePageFailed": "页面解析失败",
@@ -1001,7 +1007,8 @@
     "pushTo": "推送到...",
     "pushToDefault": "推送到默认下载器",
     "pushToDownloader": "推送到下载器",
-    "quickSearch": "快捷搜索"
+    "quickSearch": "快捷搜索",
+    "undo": "撤销"
   },
   "downloaderLabel": {
     "localDownload": "本地下载"

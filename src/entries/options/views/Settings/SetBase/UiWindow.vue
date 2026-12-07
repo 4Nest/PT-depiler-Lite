@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { isEmpty } from "es-toolkit/compat";
-import { HelpCircle } from "lucide-vue-next";
+import { HelpCircle, X } from "lucide-vue-next";
 
 import { supportTheme } from "@/shared/types.ts";
 import { definedLangMetaData } from "@/options/plugins/i18n.ts";
@@ -179,6 +179,26 @@ defineExpose({
             <span class="text-sm font-medium text-foreground">{{ t("SetBase.ui.allowExceptionSites") }}</span>
             <Switch v-model="configStore.contentScript.allowExceptionSites" />
           </label>
+          <div v-if="(configStore.contentScript.disabledHosts ?? []).length > 0" class="flex flex-col gap-2 px-4 py-3">
+            <span class="text-sm font-medium text-foreground">{{ t("SetBase.ui.disabledHosts") }}</span>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="host in configStore.contentScript.disabledHosts"
+                :key="host"
+                class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-foreground"
+              >
+                <span>{{ host }}</span>
+                <button
+                  type="button"
+                  :title="t('SetBase.ui.restoreHost')"
+                  class="rounded-xs p-0.5 text-muted-foreground transition-colors hover:bg-background hover:text-destructive"
+                  @click="configStore.enableContentScriptHost(host)"
+                >
+                  <X class="size-3" />
+                </button>
+              </span>
+            </div>
+          </div>
 
           <div class="bg-muted/30 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">
             {{ t("SetBase.ui.sidebarStyle") }}

@@ -92,10 +92,14 @@ onMessage("matchSitePage", async ({ data: url }) => {
   }
 
   const configStore = (await extStorage.getItem("config"))! ?? {};
-  const allowContentScript = !(
-    configStore?.contentScript?.allowExceptionSites === true &&
-    metadataStore?.sites?.[siteId]?.allowContentScript === false
-  );
+  const normalizedHost = host.toLowerCase();
+  const disabledHosts = (configStore?.contentScript?.disabledHosts ?? []).map((h) => h.toLowerCase());
+  const allowContentScript =
+    !disabledHosts.includes(normalizedHost) &&
+    !(
+      configStore?.contentScript?.allowExceptionSites === true &&
+      metadataStore?.sites?.[siteId]?.allowContentScript === false
+    );
 
   return { siteId, allowContentScript };
 });

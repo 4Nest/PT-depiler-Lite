@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  type CSSProperties,
   inject,
   onMounted,
   onUnmounted,
@@ -13,11 +14,10 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { useDraggable, useWindowSize } from "@vueuse/core";
-import { Toaster } from "vue-sonner";
+import { toast, Toaster } from "vue-sonner";
 import { type ITorrent } from "@ptd/site";
-import { LayoutDashboard, X } from "lucide-vue-next";
+import { EyeOff, X } from "lucide-vue-next";
 
-import { sendMessage } from "@/messages.ts";
 import { useConfigStore } from "@/options/stores/config.ts";
 import { cn, providePortalTarget } from "~/lib/utils";
 import { BrandLogo, Separator } from "~/components/ui";
@@ -26,7 +26,6 @@ import type { IRemoteDownloadDialogData } from "./types.ts";
 import { mountNyaaInlineButtons } from "./nyaaInline.ts";
 import { currentView, type IPtdData, pageType, updatePageType } from "./utils.ts";
 
-import SpeedDialBtn from "./components/SpeedDialBtn.vue";
 import SentToDownloaderDialog from "@/options/components/SentToDownloaderDialog/Index.vue";
 
 const configStore = useConfigStore();
@@ -57,11 +56,25 @@ const el = useTemplateRef<HTMLElement>("el");
 const triggerBtn = useTemplateRef<HTMLElement>("triggerBtn");
 provide("app", el);
 
+const TAB_WIDTH = 38;
+const TAB_HEIGHT = 44;
+const EDGE_MARGIN_Y = 16;
+const DEFAULT_Y_RATIO = 0.52;
+
 const { width: windowWidth, height: windowHeight } = useWindowSize();
-const rightX = ref<number>(0);
-const bottomY = ref<number>(0);
+const dockSide = ref<"left" | "right">("right");
+const savedYRatio = ref<number>(DEFAULT_Y_RATIO);
+const isDraggingHandle = ref<boolean>(false);
+const isSnapping = ref<boolean>(false);
 const openSpeedDial = ref<boolean>(false);
 const pinnedOpen = ref<boolean>(false);
+const dismissedOnce = ref<boolean>(false);
+
+const currentHost = window.location.hostname.toLowerCase();
+const isCurrentHostDisabled = computed(() =>
+  (configStore.contentScript?.disabledHosts ?? []).some((h) => h.toLowerCase() === currentHost),
+);
+const isHiddenOnPage = computed(() => dismissedOnce.value || isCurrentHostDisabled.value);
 
 let startPointer = { x: 0, y: 0 };
 let startElementPos = { x: 0, y: 0 };
@@ -69,6 +82,7 @@ let movedDuringDrag = false;
 let isPointerDown = false;
 let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let snapResetTimer: ReturnType<typeof setTimeout> | null = null;
 let hoverOpenedAt = 0;
 
 function clearHoverTimers() {
@@ -82,12 +96,30 @@ function clearHoverTimers() {
   }
 }
 
-const { x, y, style } = useDraggable(el, {
+function clampY(rawY: number, clientHeight: number): number {
+  const maxY = Math.max(EDGE_MARGIN_Y, clientHeight - TAB_HEIGHT - EDGE_MARGIN_Y);
+  return Math.round(Math.min(Math.max(EDGE_MARGIN_Y, rawY), maxY));
+}
+
+function getSnappedX(side: "left" | "right", clientWidth: number): number {
+  return side === "left" ? 0 : Math.max(0, clientWidth - TAB_WIDTH);
+}
+
+const { x, y } = useDraggable(el, {
   handle: triggerBtn,
   preventDefault: false,
-  initialValue: { x: -100, y: -100 },
+  initialValue: { x: 0, y: 0 },
   onStart: (_pos, e) => {
-    // 统一使用视口 clientX/clientY 计算真实位移，避免与 useDraggable 内部偏移坐标系混用导致点击误判为拖拽
+    // 统一使用视口 clientX/clientY 计算真实位移，并从当前真实 rect 对齐起点，避免首帧跳动
+    const { clientWidth, clientHeight } = document.documentElement;
+    if (snapResetTimer) {
+      clearTimeout(snapResetTimer);
+      snapResetTimer = null;
+    }
+    isSnapping.value = false;
+    const rect = el.value?.getBoundingClientRect();
+    x.value = rect ? Math.round(rect.left) : getSnappedX(dockSide.value, clientWidth);
+    y.value = rect ? clampY(rect.top, clientHeight) : clampY(y.value, clientHeight);
     isPointerDown = true;
     startPointer = { x: e.clientX, y: e.clientY };
     startElementPos = { x: x.value, y: y.value };
@@ -98,6 +130,11 @@ const { x, y, style } = useDraggable(el, {
     if (!movedDuringDrag) {
       if (Math.hypot(e.clientX - startPointer.x, e.clientY - startPointer.y) > 6) {
         movedDuringDrag = true;
+        isDraggingHandle.value = true;
+        if (openSpeedDial.value && !configStore.contentScript?.defaultOpenSpeedDial) {
+          pinnedOpen.value = false;
+          openSpeedDial.value = false;
+        }
       } else {
         // 6px 防手抖死区内钉住位置，保证点击手感稳固
         x.value = startElementPos.x;
@@ -107,20 +144,53 @@ const { x, y, style } = useDraggable(el, {
   },
   onEnd: ({ x: endX, y: endY }) => {
     isPointerDown = false;
+    isDraggingHandle.value = false;
     if (!movedDuringDrag) {
       x.value = startElementPos.x;
       y.value = startElementPos.y;
       return;
     }
     const { clientWidth, clientHeight } = document.documentElement;
-    const clampedX = Math.min(Math.max(8, endX), Math.max(8, clientWidth - 54));
-    const clampedY = Math.min(Math.max(8, endY), Math.max(8, clientHeight - 54));
-    x.value = clampedX;
+    const nextSide: "left" | "right" = endX + TAB_WIDTH / 2 < clientWidth / 2 ? "left" : "right";
+    const snappedX = getSnappedX(nextSide, clientWidth);
+    const clampedY = clampY(endY, clientHeight);
+    const ratio = clientHeight > 0 ? Number((clampedY / clientHeight).toFixed(4)) : DEFAULT_Y_RATIO;
+
+    dockSide.value = nextSide;
+    savedYRatio.value = ratio;
+    isSnapping.value = true;
+    x.value = snappedX;
     y.value = clampedY;
-    configStore.updateContentScriptPosition(clampedX, clampedY);
-    rightX.value = clientWidth - clampedX;
-    bottomY.value = clientHeight - clampedY;
+    snapResetTimer = setTimeout(() => {
+      isSnapping.value = false;
+      snapResetTimer = null;
+    }, 240);
+
+    configStore.updateContentScriptPosition(snappedX, clampedY, nextSide, ratio);
   },
+});
+
+const wrapperStyle = computed<CSSProperties>(() => {
+  if (isDraggingHandle.value) {
+    return {
+      position: "fixed",
+      zIndex: 40,
+      left: `${x.value}px`,
+      top: `${y.value}px`,
+    };
+  }
+  if (isSnapping.value) {
+    return {
+      position: "fixed",
+      zIndex: 40,
+      left: `${x.value}px`,
+      top: `${y.value}px`,
+      transition: "left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+    };
+  }
+  return dockSide.value === "left"
+    ? { position: "fixed", zIndex: 40, left: "0px", top: `${y.value}px` }
+    : { position: "fixed", zIndex: 40, right: "0px", top: `${y.value}px` };
 });
 
 function handleWrapperPointerEnter(e: PointerEvent) {
@@ -157,25 +227,35 @@ function handleWrapperPointerLeave(e: PointerEvent) {
 }
 
 const openUpward = computed(() => y.value > windowHeight.value / 2);
-const alignRight = computed(() => x.value > windowWidth.value / 2);
 
-function resolveSafePosition(rawX: number, rawY: number) {
+function resolveDockedPosition(pos?: { x?: number; y?: number; side?: "left" | "right"; yRatio?: number }) {
   const { clientWidth, clientHeight } = document.documentElement;
-  const isNarrow = clientWidth < 640;
-  const defaultRight = isNarrow ? 64 : 100;
-  const defaultBottom = isNarrow ? 88 : 100;
-  const nextX = rawX <= 0 || rawX > clientWidth - 52 ? Math.max(12, clientWidth - defaultRight) : Math.max(8, rawX);
-  const nextY = rawY <= 0 || rawY > clientHeight - 52 ? Math.max(12, clientHeight - defaultBottom) : Math.max(8, rawY);
-  return { nextX, nextY, clientWidth, clientHeight };
+  const rawX = pos?.x ?? 0;
+  const rawY = pos?.y ?? 0;
+  let side: "left" | "right" = pos?.side === "left" || pos?.side === "right" ? pos.side : "right";
+  if (!pos?.side && rawX > 0 && rawX < clientWidth) {
+    side = rawX + TAB_WIDTH / 2 < clientWidth / 2 ? "left" : "right";
+  }
+
+  let nextY: number;
+  if (typeof pos?.yRatio === "number" && pos.yRatio > 0 && pos.yRatio < 1) {
+    nextY = clampY(clientHeight * pos.yRatio, clientHeight);
+  } else if (rawY > 0 && rawY < clientHeight - TAB_HEIGHT) {
+    nextY = clampY(rawY, clientHeight);
+  } else {
+    nextY = clampY(clientHeight * DEFAULT_Y_RATIO, clientHeight);
+  }
+
+  const nextX = getSnappedX(side, clientWidth);
+  const ratio = clientHeight > 0 ? Number((nextY / clientHeight).toFixed(4)) : DEFAULT_Y_RATIO;
+  return { side, nextX, nextY, ratio };
 }
 
 function handleWindowResize() {
   const { clientWidth, clientHeight } = document.documentElement;
-  const { nextX, nextY } = resolveSafePosition(clientWidth - rightX.value, clientHeight - bottomY.value);
-  x.value = nextX;
+  const nextY = clampY(clientHeight * savedYRatio.value, clientHeight);
+  x.value = getSnappedX(dockSide.value, clientWidth);
   y.value = nextY;
-  rightX.value = clientWidth - nextX;
-  bottomY.value = clientHeight - nextY;
 }
 
 function handleOutsidePointerDown(e: PointerEvent) {
@@ -190,12 +270,21 @@ function handleOutsidePointerDown(e: PointerEvent) {
 }
 
 onMounted(() => {
+  const { side, nextX, nextY, ratio } = resolveDockedPosition(configStore.contentScript?.position);
+  dockSide.value = side;
+  savedYRatio.value = ratio;
+  x.value = nextX;
+  y.value = nextY;
   window.addEventListener("resize", handleWindowResize);
   document.addEventListener("pointerdown", handleOutsidePointerDown, { passive: true });
 });
 
 onUnmounted(() => {
   clearHoverTimers();
+  if (snapResetTimer) {
+    clearTimeout(snapResetTimer);
+    snapResetTimer = null;
+  }
   window.removeEventListener("resize", handleWindowResize);
   document.removeEventListener("pointerdown", handleOutsidePointerDown);
 });
@@ -208,13 +297,11 @@ void updatePageType(ptdData);
 configStore.$onReady(() => {
   openSpeedDial.value = configStore.contentScript?.defaultOpenSpeedDial ?? false;
   void updatePageType(ptdData);
-  const { x: storeX = -100, y: storeY = -100 } = configStore.contentScript?.position ?? {};
-  const { nextX, nextY, clientWidth, clientHeight } = resolveSafePosition(storeX, storeY);
-
+  const { side, nextX, nextY, ratio } = resolveDockedPosition(configStore.contentScript?.position);
+  dockSide.value = side;
+  savedYRatio.value = ratio;
   x.value = nextX;
   y.value = nextY;
-  rightX.value = clientWidth - nextX;
-  bottomY.value = clientHeight - nextY;
 });
 
 const remoteDownloadDialogData = shallowReactive<IRemoteDownloadDialogData>({
@@ -400,17 +487,44 @@ function toggleSpeedDial() {
   }
 }
 
-function openOptions() {
-  sendMessage("openOptionsPage", "/");
+function dismissOnce() {
+  clearHoverTimers();
+  pinnedOpen.value = false;
+  openSpeedDial.value = false;
+  dismissedOnce.value = true;
+  toast(t("contentScript.hiddenOnceToast"), {
+    duration: 4500,
+    action: {
+      label: t("contentScript.undo"),
+      onClick: () => {
+        dismissedOnce.value = false;
+      },
+    },
+  });
+}
+
+async function dismissForever() {
+  clearHoverTimers();
+  pinnedOpen.value = false;
+  openSpeedDial.value = false;
+  await configStore.disableContentScriptHost(currentHost);
+  toast(t("contentScript.hiddenForeverToast", [currentHost]), {
+    duration: 5500,
+    action: {
+      label: t("contentScript.undo"),
+      onClick: () => {
+        void configStore.enableContentScriptHost(currentHost);
+      },
+    },
+  });
 }
 </script>
 
 <template>
   <div
-    v-show="isSupportedPage"
+    v-show="isSupportedPage && !isHiddenOnPage"
     ref="el"
-    :style="style"
-    style="position: fixed; z-index: 40"
+    :style="wrapperStyle"
     :class="
       cn(
         'select-none transition-opacity duration-200',
@@ -420,50 +534,71 @@ function openOptions() {
     @pointerenter="handleWrapperPointerEnter"
     @pointerleave="handleWrapperPointerLeave"
   >
-    <div class="relative inline-flex items-center justify-center">
-      <!-- 视口自适应纵向快捷菜单卡片 -->
+    <div class="relative inline-flex items-center">
+      <!-- 贴边自适应快捷菜单卡片（外层透明 pr-2/pl-2 天然承担悬停热区桥接，不与内层 overflow 冲突） -->
       <Transition
-        enter-active-class="transition duration-150 ease-out"
-        enter-from-class="scale-95 opacity-0"
-        enter-to-class="scale-100 opacity-100"
-        leave-active-class="transition duration-100 ease-in"
-        leave-from-class="scale-100 opacity-100"
-        leave-to-class="scale-95 opacity-0"
+        enter-active-class="transition-[opacity,transform] duration-120 ease-out"
+        :enter-from-class="dockSide === 'right' ? 'translate-x-1 opacity-0' : '-translate-x-1 opacity-0'"
+        enter-to-class="translate-x-0 opacity-100"
+        leave-active-class="transition-[opacity,transform] duration-100 ease-in"
+        leave-from-class="translate-x-0 opacity-100"
+        :leave-to-class="dockSide === 'right' ? 'translate-x-1 opacity-0' : '-translate-x-1 opacity-0'"
       >
         <div
-          v-show="openSpeedDial"
+          v-show="openSpeedDial && !isDraggingHandle"
           :class="
             cn(
-              'absolute z-10 flex w-54 max-w-[calc(100vw-24px)] flex-col gap-1 rounded-xl border border-zinc-300/90 bg-popover p-1.5 text-popover-foreground backdrop-blur-xl dark:border-white/16 [box-shadow:0_16px_40px_-8px_rgba(15,23,42,0.26),0_4px_14px_-2px_rgba(15,23,42,0.12),0_0_0_1px_rgba(15,23,42,0.04)] dark:[box-shadow:0_18px_42px_-8px_rgba(0,0,0,0.65),0_4px_14px_-2px_rgba(0,0,0,0.4)]',
-              openUpward ? 'bottom-full mb-3' : 'top-full mt-3',
-              alignRight ? 'right-0' : 'left-0',
-              openUpward && alignRight && 'origin-bottom-right',
-              openUpward && !alignRight && 'origin-bottom-left',
-              !openUpward && alignRight && 'origin-top-right',
-              !openUpward && !alignRight && 'origin-top-left',
+              'absolute z-10',
+              dockSide === 'right' ? 'right-full pr-2' : 'left-full pl-2',
+              openUpward ? 'bottom-0' : 'top-0',
             )
           "
         >
-          <!-- 透明悬停桥接热区：避免鼠标在悬浮球与菜单间隙移动时意外触发收起 -->
-          <span aria-hidden="true" :class="cn('absolute inset-x-0 h-3.5', openUpward ? 'top-full' : 'bottom-full')" />
-          <component :is="currentView" :key="pageType" />
+          <div
+            class="flex w-54 max-h-[calc(100vh-32px)] max-w-[calc(100vw-56px)] flex-col gap-1 overflow-y-auto rounded-xl border border-zinc-300/90 bg-popover p-1.5 text-popover-foreground backdrop-blur-xl dark:border-white/16 [box-shadow:0_16px_40px_-8px_rgba(15,23,42,0.26),0_4px_14px_-2px_rgba(15,23,42,0.12),0_0_0_1px_rgba(15,23,42,0.04)] dark:[box-shadow:0_18px_42px_-8px_rgba(0,0,0,0.65),0_4px_14px_-2px_rgba(0,0,0,0.4)]"
+          >
+            <component :is="currentView" :key="pageType" />
 
-          <Separator class="my-1" />
+            <Separator class="my-1" />
 
-          <SpeedDialBtn key="home" :icon="LayoutDashboard" :title="t('contentScript.openPTD')" @click="openOptions" />
+            <!-- 关闭侧边栏：本次关闭 / 此站永久关闭 -->
+            <div class="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                class="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                @click="dismissOnce"
+              >
+                <X class="size-3.5 shrink-0" />
+                <span class="truncate">{{ t("contentScript.hideOnce") }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                @click="dismissForever"
+              >
+                <EyeOff class="size-3.5 shrink-0" />
+                <span class="truncate">{{ t("contentScript.hideForever") }}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </Transition>
 
-      <!-- 悬浮触发按钮（支持自由拖拽与拖放种子链接推送） -->
+      <!-- 边缘吸附矩形触发把手（固定尺寸零抖动，支持上下拖动、跨屏左右贴边吸附与拖放种子链接） -->
       <button
         ref="triggerBtn"
         type="button"
-        :title="t('contentScript.openPTD')"
+        title="PT-Depiler-Lite"
         :class="
           cn(
-            'group relative flex size-11.5 touch-none items-center justify-center rounded-2xl border border-zinc-300/90 bg-card/98 text-foreground backdrop-blur-xl transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:border-primary/60 focus:outline-none dark:border-white/18 [box-shadow:0_10px_26px_-4px_rgba(15,23,42,0.24),0_3px_8px_-2px_rgba(15,23,42,0.12)] dark:[box-shadow:0_10px_28px_-4px_rgba(0,0,0,0.65),0_3px_8px_-2px_rgba(0,0,0,0.4)]',
-            openSpeedDial && 'border-primary ring-3 ring-primary/25',
-            isDragging && 'scale-110 border-primary bg-primary/10 ring-4 ring-primary/30',
+            'group relative flex h-11 w-9.5 touch-none items-center justify-center border border-zinc-300/90 bg-card/98 text-foreground backdrop-blur-xl transition-colors duration-150 hover:border-primary/55 focus:outline-none dark:border-white/18 [box-shadow:0_6px_20px_-4px_rgba(15,23,42,0.22),0_2px_6px_-1px_rgba(15,23,42,0.1)] dark:[box-shadow:0_8px_22px_-4px_rgba(0,0,0,0.65),0_2px_6px_-1px_rgba(0,0,0,0.4)]',
+            isDraggingHandle
+              ? 'cursor-grabbing rounded-xl border-primary/70'
+              : dockSide === 'right'
+                ? 'cursor-pointer rounded-l-xl rounded-r-none border-r-0'
+                : 'cursor-pointer rounded-r-xl rounded-l-none border-l-0',
+            openSpeedDial && !isDraggingHandle && 'border-primary',
+            isDragging && 'border-primary bg-primary/10 ring-2 ring-primary/30',
           )
         "
         @click="toggleSpeedDial"
@@ -471,16 +606,7 @@ function openOptions() {
         @dragleave.prevent="isDragging = false"
         v-on="dropAction"
       >
-        <BrandLogo
-          :size="28"
-          :class="cn('transition-transform duration-200 group-hover:scale-105', isDragging && 'ptd-fab-loading')"
-        />
-        <span
-          v-if="openSpeedDial && !isDragging"
-          class="absolute -right-1.5 -top-1.5 flex size-4.5 items-center justify-center rounded-full border border-zinc-300 bg-background text-foreground shadow-sm dark:border-white/20"
-        >
-          <X class="size-2.5" />
-        </span>
+        <BrandLogo :size="24" :class="cn(isDragging && 'ptd-fab-loading')" />
       </button>
     </div>
   </div>

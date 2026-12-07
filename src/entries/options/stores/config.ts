@@ -66,8 +66,9 @@ export const useConfigStore = defineStore("config", {
     contentScript: {
       enabled: true,
       allowExceptionSites: false,
+      disabledHosts: [],
 
-      position: { x: 0, y: 0 },
+      position: { x: 0, y: 0, side: "right", yRatio: 0.52 },
 
       applyTheme: false,
       defaultOpenSpeedDial: false,
@@ -317,10 +318,36 @@ export const useConfigStore = defineStore("config", {
       }
     },
 
-    updateContentScriptPosition(x: number, y: number) {
-      this.contentScript.position.x = x;
-      this.contentScript.position.y = y;
+    updateContentScriptPosition(x: number, y: number, side?: "left" | "right", yRatio?: number) {
+      this.contentScript.position = {
+        ...this.contentScript.position,
+        x,
+        y,
+        ...(side ? { side } : {}),
+        ...(typeof yRatio === "number" ? { yRatio } : {}),
+      };
       this.$save();
+    },
+
+    async disableContentScriptHost(host: string) {
+      const normalized = host.trim().toLowerCase();
+      if (!normalized) return;
+      const list = (this.contentScript.disabledHosts ?? []).map((h) => h.toLowerCase());
+      if (!list.includes(normalized)) {
+        this.contentScript.disabledHosts = [...list, normalized];
+        await this.$save(undefined, { immediate: true });
+      }
+    },
+
+    async enableContentScriptHost(host: string) {
+      const normalized = host.trim().toLowerCase();
+      if (!normalized) return;
+      const list = this.contentScript.disabledHosts ?? [];
+      const next = list.filter((h) => h.toLowerCase() !== normalized);
+      if (next.length !== list.length) {
+        this.contentScript.disabledHosts = next;
+        await this.$save(undefined, { immediate: true });
+      }
     },
   },
 });
