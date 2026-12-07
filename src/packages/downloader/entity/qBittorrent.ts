@@ -573,6 +573,11 @@ export default class QBittorrent extends AbstractBittorrentClient<TorrentClientC
     for (const key of QBittorrentAdvanceAddTorrentOptionsBooleanKey) {
       if (advanceAddTorrentOptions[key] === true) {
         formData.append(key, "true");
+        // qBittorrent 5.3.0（WebAPI 2.16.0）将 multipart 路径的 skip_checking 改名为 seedMode，旧名不再被识别；
+        // 同上方 paused/stopped 策略双名同发，各版本客户端自动识别自身参数并忽略未知字段，无需版本探测
+        if (key === "skip_checking") {
+          formData.append("seedMode", "true");
+        }
       }
     }
 
