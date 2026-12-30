@@ -415,10 +415,8 @@ function dialogLeave() {
       <DialogHeader
         class="flex-col items-stretch gap-2.5 min-[540px]:flex-row min-[540px]:items-center min-[540px]:justify-between"
       >
-        <div class="flex min-w-0 items-center gap-2.5">
-          <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <CloudDownload class="size-4" />
-          </div>
+        <div class="flex min-w-0 items-center gap-2">
+          <CloudDownload class="size-4 shrink-0 text-primary" />
           <DialogTitle class="truncate text-sm font-semibold">
             {{ t("SentToDownloaderDialog.title", [torrentItems.length]) }}
           </DialogTitle>
@@ -475,15 +473,11 @@ function dialogLeave() {
                 @keydown.enter.prevent="() => quickSendToDownloader(downloader, '')"
               >
                 <div class="flex min-w-0 items-center gap-2.5">
-                  <div
-                    class="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 p-1"
-                  >
-                    <img
-                      :src="getDownloaderIcon(downloader.type)"
-                      :alt="downloader.type"
-                      class="size-full object-contain"
-                    />
-                  </div>
+                  <img
+                    :src="getDownloaderIcon(downloader.type)"
+                    :alt="downloader.type"
+                    class="size-5 shrink-0 object-contain"
+                  />
                   <span class="truncate text-sm font-semibold text-foreground">{{ downloader.name }}</span>
                   <Badge
                     v-if="metadataStore.defaultDownloader?.id === downloader.id"
@@ -523,15 +517,11 @@ function dialogLeave() {
               <template v-else>
                 <div class="flex flex-wrap items-center justify-between gap-2 bg-muted/25 px-3.5 py-2">
                   <div class="flex min-w-0 items-center gap-2">
-                    <div
-                      class="flex size-6.5 shrink-0 items-center justify-center rounded-md border border-border bg-background p-1"
-                    >
-                      <img
-                        :src="getDownloaderIcon(downloader.type)"
-                        :alt="downloader.type"
-                        class="size-full object-contain"
-                      />
-                    </div>
+                    <img
+                      :src="getDownloaderIcon(downloader.type)"
+                      :alt="downloader.type"
+                      class="size-4.5 shrink-0 object-contain"
+                    />
                     <span class="truncate text-sm font-semibold text-foreground">{{ downloader.name }}</span>
                     <Badge
                       v-if="metadataStore.defaultDownloader?.id === downloader.id"
@@ -561,10 +551,10 @@ function dialogLeave() {
                         :title="`${t('SentToDownloaderDialog.attachTags')}: ${tag}`"
                         :class="
                           cn(
-                            'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition-all',
+                            'inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] transition-[color,background-color,border-color,scale,transform] duration-150 active:scale-[0.97]',
                             isQuickTagSelected(downloader, tag)
-                              ? 'border-primary/60 bg-primary/12 font-medium text-primary shadow-2xs'
-                              : 'border-border bg-background text-muted-foreground hover:border-primary/35 hover:text-foreground',
+                              ? 'border-primary/55 bg-primary/12 font-medium text-primary'
+                              : 'border-transparent bg-background/80 text-muted-foreground hover:border-border hover:text-foreground',
                           )
                         "
                         @click.stop="toggleQuickTag(downloader, tag)"
@@ -608,10 +598,10 @@ function dialogLeave() {
                       :title="path || t('SentToDownloaderDialog.defaultFolder')"
                       :class="
                         cn(
-                          'group/path flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-all hover:border-primary/50 hover:bg-primary/6 active:scale-[0.995] min-[641px]:py-1.5',
+                          'group/path flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-[color,background-color,border-color,scale,transform] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-primary/45 hover:bg-primary/8 active:scale-[0.99] min-[641px]:py-1.5',
                           isLastUsedTarget(downloader, path)
-                            ? 'border-primary/40 bg-primary/4'
-                            : 'border-border/80 bg-background/60',
+                            ? 'border-primary/35 bg-primary/6'
+                            : 'border-transparent bg-muted/45',
                         )
                       "
                       @click="() => quickSendToDownloader(downloader, path)"

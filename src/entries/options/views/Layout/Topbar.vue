@@ -131,6 +131,10 @@ function cycleTheme() {
   configStore.$save();
 }
 
+const isMacPlatform =
+  typeof navigator !== "undefined" && /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent);
+const searchShortcutLabel = isMacPlatform ? "⌘K" : "Ctrl K";
+
 function handleGlobalKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -283,22 +287,22 @@ onUnmounted(() => {
             type="text"
             :placeholder="t('layout.header.searchTip')"
             enterkeyhint="search"
-            class="h-full w-full bg-transparent px-2.5 text-base text-foreground outline-none placeholder:text-muted-foreground sm:px-3 sm:text-sm"
+            class="h-full min-w-0 flex-1 bg-transparent px-2.5 text-base text-foreground outline-none placeholder:text-muted-foreground sm:px-3 sm:text-sm"
             @keyup.enter="startSearchEntity"
           />
           <button
             v-if="searchKey"
             type="button"
-            class="mr-1 rounded p-0.5 text-muted-foreground hover:text-foreground"
+            class="mr-1 shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
             @click="searchKey = ''"
           >
             <X class="size-3.5" />
           </button>
           <kbd
             v-else
-            class="pointer-events-none mr-2 hidden select-none items-center gap-0.5 rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-flex"
+            class="pointer-events-none mr-2 hidden shrink-0 select-none items-center gap-0.5 whitespace-nowrap rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-none font-medium text-muted-foreground sm:inline-flex"
           >
-            ⌘K
+            {{ searchShortcutLabel }}
           </kbd>
         </div>
 

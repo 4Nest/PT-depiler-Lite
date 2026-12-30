@@ -21,11 +21,26 @@ export interface IPtdData {
 }
 
 export const pageType = ref<TPageType>("unknown");
+export const listTorrentCount = ref<number | null>(null);
+
+export async function refreshListTorrentCount() {
+  if (pageType.value !== "list" || !siteInstance.value) {
+    listTorrentCount.value = null;
+    return;
+  }
+  try {
+    const parsed = await siteInstance.value.transformListPage(document.cloneNode(true) as Document);
+    listTorrentCount.value = parsed?.torrents?.length ?? 0;
+  } catch {
+    listTorrentCount.value = null;
+  }
+}
 
 export async function updatePageType(ptdData: IPtdData = {}) {
   const metadataStore = useMetadataStore();
 
   pageType.value = "unknown"; // 重置为 unknown
+  listTorrentCount.value = null;
   const url = location.href;
 
   if (ptdData.siteId) {

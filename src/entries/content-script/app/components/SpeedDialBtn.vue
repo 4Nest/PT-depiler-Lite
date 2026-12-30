@@ -25,11 +25,10 @@ const emit = defineEmits<{
 <template>
   <button
     type="button"
-    :title="title"
     :disabled="disabled || loading"
     :class="
       cn(
-        'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 max-[640px]:min-h-10 max-[640px]:py-2.5',
+        'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition-[color,background-color,scale,transform] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-45 max-[640px]:min-h-10 max-[640px]:py-2.5',
         emphasis === 'primary'
           ? 'bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90'
           : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
@@ -41,7 +40,14 @@ const emit = defineEmits<{
     <component
       :is="icon"
       v-else
-      :class="cn('size-4 shrink-0', emphasis === 'primary' ? 'text-primary-foreground' : 'text-muted-foreground')"
+      :class="
+        cn(
+          'size-4 shrink-0 transition-colors duration-150',
+          emphasis === 'primary'
+            ? 'text-primary-foreground'
+            : 'text-muted-foreground group-hover:text-accent-foreground',
+        )
+      "
     />
     <span class="truncate">{{ title }}</span>
   </button>

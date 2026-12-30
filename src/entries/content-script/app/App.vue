@@ -20,11 +20,19 @@ import { EyeOff, X } from "lucide-vue-next";
 
 import { useConfigStore } from "@/options/stores/config.ts";
 import { cn, providePortalTarget } from "~/lib/utils";
-import { BrandLogo, Separator } from "~/components/ui";
+import { BrandLogo, Separator, Tooltip } from "~/components/ui";
 
 import type { IRemoteDownloadDialogData } from "./types.ts";
 import { mountNyaaInlineButtons } from "./nyaaInline.ts";
-import { currentView, type IPtdData, pageType, updatePageType } from "./utils.ts";
+import {
+  currentView,
+  type IPtdData,
+  listTorrentCount,
+  pageType,
+  refreshListTorrentCount,
+  siteInstance,
+  updatePageType,
+} from "./utils.ts";
 
 import SentToDownloaderDialog from "@/options/components/SentToDownloaderDialog/Index.vue";
 
@@ -56,8 +64,9 @@ const el = useTemplateRef<HTMLElement>("el");
 const triggerBtn = useTemplateRef<HTMLElement>("triggerBtn");
 provide("app", el);
 
-const TAB_WIDTH = 38;
-const TAB_HEIGHT = 44;
+const TAB_WIDTH = 40;
+const TAB_HEIGHT = 40;
+const EDGE_MARGIN_X = 12;
 const EDGE_MARGIN_Y = 16;
 const DEFAULT_Y_RATIO = 0.52;
 
@@ -102,7 +111,7 @@ function clampY(rawY: number, clientHeight: number): number {
 }
 
 function getSnappedX(side: "left" | "right", clientWidth: number): number {
-  return side === "left" ? 0 : Math.max(0, clientWidth - TAB_WIDTH);
+  return side === "left" ? EDGE_MARGIN_X : Math.max(EDGE_MARGIN_X, clientWidth - TAB_WIDTH - EDGE_MARGIN_X);
 }
 
 const { x, y } = useDraggable(el, {
@@ -164,34 +173,43 @@ const { x, y } = useDraggable(el, {
     snapResetTimer = setTimeout(() => {
       isSnapping.value = false;
       snapResetTimer = null;
-    }, 240);
+    }, 220);
 
     configStore.updateContentScriptPosition(snappedX, clampedY, nextSide, ratio);
   },
 });
 
 const wrapperStyle = computed<CSSProperties>(() => {
+  const base: CSSProperties = {
+    position: "fixed",
+    zIndex: 40,
+    left: "0px",
+    top: "0px",
+    transform: `translate3d(${Math.round(x.value)}px, ${Math.round(y.value)}px, 0)`,
+  };
   if (isDraggingHandle.value) {
     return {
-      position: "fixed",
-      zIndex: 40,
-      left: `${x.value}px`,
-      top: `${y.value}px`,
+      ...base,
+      willChange: "transform",
     };
   }
   if (isSnapping.value) {
     return {
-      position: "fixed",
-      zIndex: 40,
-      left: `${x.value}px`,
-      top: `${y.value}px`,
-      transition: "left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+      ...base,
+      willChange: "transform",
+      transition: "transform 200ms cubic-bezier(0.16, 1, 0.3, 1)",
     };
   }
-  return dockSide.value === "left"
-    ? { position: "fixed", zIndex: 40, left: "0px", top: `${y.value}px` }
-    : { position: "fixed", zIndex: 40, right: "0px", top: `${y.value}px` };
+  return base;
 });
+
+function refreshPageContext() {
+  void updatePageType(ptdData).then(() => {
+    if (pageType.value === "list") {
+      void refreshListTorrentCount();
+    }
+  });
+}
 
 function handleWrapperPointerEnter(e: PointerEvent) {
   // 仅桌面鼠标支持悬停自动展开，避免触屏合成事件干扰
@@ -206,9 +224,9 @@ function handleWrapperPointerEnter(e: PointerEvent) {
     if (!isPointerDown && !openSpeedDial.value) {
       openSpeedDial.value = true;
       hoverOpenedAt = Date.now();
-      void updatePageType(ptdData);
+      refreshPageContext();
     }
-  }, 90);
+  }, 140);
 }
 
 function handleWrapperPointerLeave(e: PointerEvent) {
@@ -223,10 +241,31 @@ function handleWrapperPointerLeave(e: PointerEvent) {
     if (!pinnedOpen.value && !configStore.contentScript?.defaultOpenSpeedDial) {
       openSpeedDial.value = false;
     }
-  }, 240);
+  }, 420);
 }
 
 const openUpward = computed(() => y.value > windowHeight.value / 2);
+
+const menuOriginClass = computed(() => {
+  if (dockSide.value === "right") {
+    return openUpward.value ? "origin-bottom-right" : "origin-top-right";
+  }
+  return openUpward.value ? "origin-bottom-left" : "origin-top-left";
+});
+
+const siteDisplayName = computed(() => siteInstance.value?.metadata?.name || ptdData.siteId || "PTD");
+
+const pageModeBadge = computed(() => {
+  if (pageType.value === "list") {
+    return listTorrentCount.value !== null
+      ? `${t("contentScript.pageList")} · ${listTorrentCount.value}`
+      : t("contentScript.pageList");
+  }
+  if (pageType.value === "detail") {
+    return t("contentScript.pageDetail");
+  }
+  return "";
+});
 
 function resolveDockedPosition(pos?: { x?: number; y?: number; side?: "left" | "right"; yRatio?: number }) {
   const { clientWidth, clientHeight } = document.documentElement;
@@ -252,10 +291,19 @@ function resolveDockedPosition(pos?: { x?: number; y?: number; side?: "left" | "
 }
 
 function handleWindowResize() {
+  if (isDraggingHandle.value) return;
   const { clientWidth, clientHeight } = document.documentElement;
   const nextY = clampY(clientHeight * savedYRatio.value, clientHeight);
   x.value = getSnappedX(dockSide.value, clientWidth);
   y.value = nextY;
+}
+
+function handleEscapeKeydown(e: KeyboardEvent) {
+  if (e.key !== "Escape") return;
+  if (!openSpeedDial.value || remoteDownloadDialogData.show || configStore.contentScript?.defaultOpenSpeedDial) return;
+  clearHoverTimers();
+  pinnedOpen.value = false;
+  openSpeedDial.value = false;
 }
 
 function handleOutsidePointerDown(e: PointerEvent) {
@@ -269,6 +317,8 @@ function handleOutsidePointerDown(e: PointerEvent) {
   openSpeedDial.value = false;
 }
 
+let docResizeObserver: ResizeObserver | null = null;
+
 onMounted(() => {
   const { side, nextX, nextY, ratio } = resolveDockedPosition(configStore.contentScript?.position);
   dockSide.value = side;
@@ -277,6 +327,11 @@ onMounted(() => {
   y.value = nextY;
   window.addEventListener("resize", handleWindowResize);
   document.addEventListener("pointerdown", handleOutsidePointerDown, { passive: true });
+  document.addEventListener("keydown", handleEscapeKeydown);
+  if (typeof ResizeObserver !== "undefined") {
+    docResizeObserver = new ResizeObserver(() => handleWindowResize());
+    docResizeObserver.observe(document.documentElement);
+  }
 });
 
 onUnmounted(() => {
@@ -285,8 +340,11 @@ onUnmounted(() => {
     clearTimeout(snapResetTimer);
     snapResetTimer = null;
   }
+  docResizeObserver?.disconnect();
+  docResizeObserver = null;
   window.removeEventListener("resize", handleWindowResize);
   document.removeEventListener("pointerdown", handleOutsidePointerDown);
+  document.removeEventListener("keydown", handleEscapeKeydown);
 });
 
 const isSupportedPage = computed(() => pageType.value === "list" || pageType.value === "detail");
@@ -296,7 +354,7 @@ void updatePageType(ptdData);
 
 configStore.$onReady(() => {
   openSpeedDial.value = configStore.contentScript?.defaultOpenSpeedDial ?? false;
-  void updatePageType(ptdData);
+  refreshPageContext();
   const { side, nextX, nextY, ratio } = resolveDockedPosition(configStore.contentScript?.position);
   dockSide.value = side;
   savedYRatio.value = ratio;
@@ -483,7 +541,7 @@ function toggleSpeedDial() {
   openSpeedDial.value = next;
   pinnedOpen.value = next;
   if (next) {
-    void updatePageType(ptdData);
+    refreshPageContext();
   }
 }
 
@@ -535,70 +593,99 @@ async function dismissForever() {
     @pointerleave="handleWrapperPointerLeave"
   >
     <div class="relative inline-flex items-center">
-      <!-- 贴边自适应快捷菜单卡片（外层透明 pr-2/pl-2 天然承担悬停热区桥接，不与内层 overflow 冲突） -->
-      <Transition
-        enter-active-class="transition-[opacity,transform] duration-120 ease-out"
-        :enter-from-class="dockSide === 'right' ? 'translate-x-1 opacity-0' : '-translate-x-1 opacity-0'"
-        enter-to-class="translate-x-0 opacity-100"
-        leave-active-class="transition-[opacity,transform] duration-100 ease-in"
-        leave-from-class="translate-x-0 opacity-100"
-        :leave-to-class="dockSide === 'right' ? 'translate-x-1 opacity-0' : '-translate-x-1 opacity-0'"
+      <!-- 悬浮自适应快捷菜单卡片（常驻 GPU 合成层 + 透明热区护城河，支持中途平滑反向打断） -->
+      <div
+        :aria-hidden="!(openSpeedDial && !isDraggingHandle)"
+        :class="
+          cn(
+            'ptd-menu-shell absolute z-10',
+            menuOriginClass,
+            dockSide === 'right' ? 'ptd-menu-shell--right right-full' : 'ptd-menu-shell--left left-full',
+            openUpward ? '-bottom-2.5' : '-top-2.5',
+            openSpeedDial && !isDraggingHandle && 'is-open',
+          )
+        "
       >
         <div
-          v-show="openSpeedDial && !isDraggingHandle"
+          class="flex w-56 max-h-[calc(100vh-32px)] max-w-[calc(100vw-72px)] flex-col gap-1 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground dark:border-white/14 [box-shadow:0_12px_28px_-6px_rgba(15,23,42,0.18),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:[box-shadow:0_14px_32px_-6px_rgba(0,0,0,0.58),0_2px_10px_-2px_rgba(0,0,0,0.35)]"
+        >
+          <!-- 极简页眉状态条：站点名 + 页面模式/实时计数 + 轻量隐藏控制 -->
+          <div class="flex items-center justify-between gap-1.5 px-1.5 pt-0.5 pb-1">
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="truncate text-[11px] font-semibold tracking-tight text-foreground">
+                {{ siteDisplayName }}
+              </span>
+              <span
+                v-if="pageModeBadge"
+                class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground tabular-nums"
+              >
+                {{ pageModeBadge }}
+              </span>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-0.5">
+              <Tooltip :content="t('contentScript.hideOnce')" side="top">
+                <button
+                  type="button"
+                  :aria-label="t('contentScript.hideOnce')"
+                  class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  @click="dismissOnce"
+                >
+                  <X class="size-3.5" />
+                </button>
+              </Tooltip>
+              <Tooltip :content="t('contentScript.hideForever')" side="top">
+                <button
+                  type="button"
+                  :aria-label="t('contentScript.hideForever')"
+                  class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/12 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  @click="dismissForever"
+                >
+                  <EyeOff class="size-3.5" />
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+
+          <Separator class="mb-0.5 opacity-70" />
+
+          <component :is="currentView" :key="pageType" />
+        </div>
+      </div>
+
+      <!-- 拖拽种子链接悬停提示胶囊 -->
+      <Transition
+        enter-active-class="transition-[opacity,translate] duration-160 ease-[cubic-bezier(0.16,1,0.3,1)]"
+        :enter-from-class="dockSide === 'right' ? 'translate-x-1.5 opacity-0' : '-translate-x-1.5 opacity-0'"
+        enter-to-class="translate-x-0 opacity-100"
+        leave-active-class="transition-[opacity,translate] duration-120 ease-[cubic-bezier(0.4,0,0.2,1)]"
+        leave-from-class="translate-x-0 opacity-100"
+        :leave-to-class="dockSide === 'right' ? 'translate-x-1.5 opacity-0' : '-translate-x-1.5 opacity-0'"
+      >
+        <div
+          v-show="isDragging && !openSpeedDial"
           :class="
             cn(
-              'absolute z-10',
-              dockSide === 'right' ? 'right-full pr-2' : 'left-full pl-2',
-              openUpward ? 'bottom-0' : 'top-0',
+              'pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap rounded-lg border border-primary/40 bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground shadow-md',
+              dockSide === 'right' ? 'right-full mr-2' : 'left-full ml-2',
             )
           "
         >
-          <div
-            class="flex w-54 max-h-[calc(100vh-32px)] max-w-[calc(100vw-56px)] flex-col gap-1 overflow-y-auto rounded-xl border border-zinc-300/90 bg-popover p-1.5 text-popover-foreground backdrop-blur-xl dark:border-white/16 [box-shadow:0_16px_40px_-8px_rgba(15,23,42,0.26),0_4px_14px_-2px_rgba(15,23,42,0.12),0_0_0_1px_rgba(15,23,42,0.04)] dark:[box-shadow:0_18px_42px_-8px_rgba(0,0,0,0.65),0_4px_14px_-2px_rgba(0,0,0,0.4)]"
-          >
-            <component :is="currentView" :key="pageType" />
-
-            <Separator class="my-1" />
-
-            <!-- 关闭侧边栏：本次关闭 / 此站永久关闭 -->
-            <div class="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                class="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                @click="dismissOnce"
-              >
-                <X class="size-3.5 shrink-0" />
-                <span class="truncate">{{ t("contentScript.hideOnce") }}</span>
-              </button>
-              <button
-                type="button"
-                class="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                @click="dismissForever"
-              >
-                <EyeOff class="size-3.5 shrink-0" />
-                <span class="truncate">{{ t("contentScript.hideForever") }}</span>
-              </button>
-            </div>
-          </div>
+          {{ t("contentScript.dropToPush") }}
         </div>
       </Transition>
 
-      <!-- 边缘吸附矩形触发把手（固定尺寸零抖动，支持上下拖动、跨屏左右贴边吸附与拖放种子链接） -->
+      <!-- 离边安全距离悬浮触发按钮（z-20 始终高于菜单热区层，距边缘 12px 避让滚动条，无原生 title 黑框遮挡） -->
       <button
         ref="triggerBtn"
         type="button"
-        title="PT-Depiler-Lite"
+        aria-label="PT-Depiler-Lite"
         :class="
           cn(
-            'group relative flex h-11 w-9.5 touch-none items-center justify-center border border-zinc-300/90 bg-card/98 text-foreground backdrop-blur-xl transition-colors duration-150 hover:border-primary/55 focus:outline-none dark:border-white/18 [box-shadow:0_6px_20px_-4px_rgba(15,23,42,0.22),0_2px_6px_-1px_rgba(15,23,42,0.1)] dark:[box-shadow:0_8px_22px_-4px_rgba(0,0,0,0.65),0_2px_6px_-1px_rgba(0,0,0,0.4)]',
-            isDraggingHandle
-              ? 'cursor-grabbing rounded-xl border-primary/70'
-              : dockSide === 'right'
-                ? 'cursor-pointer rounded-l-xl rounded-r-none border-r-0'
-                : 'cursor-pointer rounded-r-xl rounded-l-none border-l-0',
-            openSpeedDial && !isDraggingHandle && 'border-primary',
-            isDragging && 'border-primary bg-primary/10 ring-2 ring-primary/30',
+            'group relative z-20 flex size-10 touch-none items-center justify-center rounded-xl border border-border bg-card text-foreground transition-[color,border-color,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-primary/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 dark:border-white/16 [box-shadow:0_6px_16px_-4px_rgba(15,23,42,0.16),0_2px_6px_-1px_rgba(15,23,42,0.08)] dark:[box-shadow:0_8px_20px_-4px_rgba(0,0,0,0.55),0_2px_6px_-1px_rgba(0,0,0,0.35)]',
+            isDraggingHandle ? 'cursor-grabbing border-primary/70' : 'cursor-pointer',
+            openSpeedDial && !isDraggingHandle && 'border-primary/75',
+            isDragging && 'border-primary bg-primary/12 ring-2 ring-primary/30',
           )
         "
         @click="toggleSpeedDial"
@@ -606,7 +693,7 @@ async function dismissForever() {
         @dragleave.prevent="isDragging = false"
         v-on="dropAction"
       >
-        <BrandLogo :size="24" :class="cn(isDragging && 'ptd-fab-loading')" />
+        <BrandLogo :size="22" :class="cn(isDragging && 'ptd-fab-loading')" />
       </button>
     </div>
   </div>
@@ -637,5 +724,56 @@ async function dismissForever() {
 
 .ptd-fab-loading {
   animation: onFABLoading 1.9s linear infinite running;
+}
+
+/* 快捷菜单 GPU 合成过渡 + 四周透明悬停安全热区（防斜向移动或轻微越界触发误关） */
+.ptd-menu-shell {
+  padding: 10px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: opacity, transform;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 190ms;
+}
+
+.ptd-menu-shell--right {
+  padding-right: 10px;
+  transform: translate3d(8px, 0, 0) scale(0.985);
+}
+
+.ptd-menu-shell--left {
+  padding-left: 10px;
+  transform: translate3d(-8px, 0, 0) scale(0.985);
+}
+
+/* 展开时在把手正上方/正下方延伸隐形斜向热区，彻底消除从把手斜向移入菜单底部按钮时踩空误关 */
+.ptd-menu-shell.is-open::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 48px;
+}
+
+.ptd-menu-shell--right.is-open::before {
+  left: 100%;
+}
+
+.ptd-menu-shell--left.is-open::before {
+  right: 100%;
+}
+
+.ptd-menu-shell.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0s;
 }
 </style>

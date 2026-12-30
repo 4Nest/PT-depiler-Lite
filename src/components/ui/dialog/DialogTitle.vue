@@ -8,7 +8,7 @@ const props = defineProps<{ class?: HTMLAttributes["class"] }>();
 
 <template>
   <RekaDialogTitle
-    :class="cn('flex items-center gap-2 text-sm font-semibold leading-none tracking-tight', props.class)"
+    :class="cn('flex items-center gap-2 text-[15px] font-semibold leading-none tracking-[-0.015em]', props.class)"
   >
     <slot />
   </RekaDialogTitle>

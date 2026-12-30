@@ -9,7 +9,14 @@ import { useRuntimeStore } from "@/options/stores/runtime.ts";
 import { useMetadataStore } from "@/options/stores/metadata.ts";
 
 import type { IRemoteDownloadDialogData } from "../types.ts";
-import { copyTextToClipboard, doKeywordSearch, siteInstance, wrapperConfirmFn, type IPtdData } from "../utils.ts";
+import {
+  copyTextToClipboard,
+  doKeywordSearch,
+  listTorrentCount,
+  siteInstance,
+  wrapperConfirmFn,
+  type IPtdData,
+} from "../utils.ts";
 
 import AdvanceListModuleDialog from "../components/AdvanceListModuleDialog.vue";
 import SpeedDialBtn from "../components/SpeedDialBtn.vue";
@@ -25,9 +32,11 @@ const enabledDownloadersBySite = computed(() => {
 
 async function parseListPage(showNoTorrentError = true) {
   const parsedResult = await siteInstance.value?.transformListPage(document.cloneNode(true) as Document);
+  const count = parsedResult?.torrents?.length ?? 0;
+  listTorrentCount.value = count;
 
   let errorMessage = "";
-  if ((parsedResult?.torrents ?? []).length === 0) {
+  if (count === 0) {
     errorMessage = t("contentScript.noTorrentParsed");
   }
 

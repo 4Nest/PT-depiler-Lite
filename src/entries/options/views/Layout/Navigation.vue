@@ -103,16 +103,25 @@ const collapsed = computed(() => !isMobile.value && !configStore.isNavBarOpen);
 
 <template>
   <!-- 移动端遮罩 -->
-  <div
-    v-if="isMobile && configStore.isNavBarOpen"
-    class="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]"
-    @click="configStore.isNavBarOpen = false"
-  />
+  <Transition
+    enter-active-class="transition-opacity duration-180 ease-[cubic-bezier(0.16,1,0.3,1)]"
+    enter-from-class="opacity-0"
+    enter-to-class="opacity-100"
+    leave-active-class="transition-opacity duration-140 ease-in"
+    leave-from-class="opacity-100"
+    leave-to-class="opacity-0"
+  >
+    <div
+      v-if="isMobile && configStore.isNavBarOpen"
+      class="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]"
+      @click="configStore.isNavBarOpen = false"
+    />
+  </Transition>
 
   <aside
     :class="
       cn(
-        'z-40 flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200 select-none',
+        'z-40 flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width,translate,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] select-none',
         isMobile
           ? ['fixed inset-y-0 left-0 w-60 shadow-xl', configStore.isNavBarOpen ? 'translate-x-0' : '-translate-x-full']
           : ['sticky top-0 h-screen', collapsed ? 'w-14' : 'w-52'],

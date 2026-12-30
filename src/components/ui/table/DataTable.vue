@@ -59,6 +59,7 @@ const props = withDefaults(
     pageSizeOptions?: number[];
     rowClass?: (row: T, index: number) => string | undefined;
     rowStyle?: (row: T, index: number) => Record<string, string> | undefined;
+    rowClickToggle?: boolean;
     stickyActionColumn?: boolean;
     actionPosition?: "start" | "end";
     class?: HTMLAttributes["class"];
@@ -66,6 +67,7 @@ const props = withDefaults(
   {
     rowKey: "id",
     selectable: false,
+    rowClickToggle: false,
     multiSort: false,
     loading: false,
     hidePagination: false,
@@ -224,6 +226,14 @@ function toggleRow(row: T, val: boolean | "indeterminate") {
   } else {
     selected.value = selected.value.filter((x) => x !== id);
   }
+}
+
+function handleRowClick(row: T, e: MouseEvent) {
+  if (!props.selectable || !props.rowClickToggle || !canSelectRow(row)) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest("a, button, input, label, [role='checkbox'], [role='button']")) return;
+  const id = getRowId(row);
+  toggleRow(row, !selectedSet.value.has(id));
 }
 
 function toggleSort(col: DataTableColumn<T>) {
@@ -404,9 +414,9 @@ function toggleMobileSortOrder() {
       </div>
 
       <table class="w-full caption-bottom border-collapse text-sm">
-        <thead class="border-b border-border bg-muted/50">
+        <thead class="sticky top-0 z-10 border-b border-border/75 bg-card/95 backdrop-blur-xs">
           <tr>
-            <th v-if="props.selectable" class="h-9.5 w-9 px-2.5 text-left align-middle">
+            <th v-if="props.selectable" class="h-9 w-9 px-3 text-left align-middle">
               <Checkbox
                 :model-value="headerCheckState"
                 :disabled="selectableFilteredIds.length === 0"
@@ -419,7 +429,7 @@ function toggleMobileSortOrder() {
               :style="formatColStyle(col)"
               :class="
                 cn(
-                  'h-9.5 whitespace-nowrap px-3 text-xs font-medium text-muted-foreground select-none align-middle',
+                  'group/th h-9 whitespace-nowrap px-3 text-[11.5px] font-medium text-muted-foreground/85 select-none align-middle',
                   col.align === 'end' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left',
                   col.sortable !== false && 'cursor-pointer transition-colors hover:text-foreground',
                   props.stickyActionColumn &&
@@ -455,14 +465,17 @@ function toggleMobileSortOrder() {
                       {{ getSortState(col.key)!.index }}
                     </span>
                   </template>
-                  <ArrowUpDown v-else class="size-3 opacity-30" />
+                  <ArrowUpDown
+                    v-else
+                    class="size-3 opacity-0 transition-opacity duration-150 group-hover/th:opacity-45"
+                  />
                 </template>
               </div>
             </th>
           </tr>
         </thead>
 
-        <tbody class="divide-y divide-border/65">
+        <tbody class="divide-y divide-border/55">
           <slot name="body-prepend" />
 
           <tr v-if="pagedItems.length === 0 && !$slots['body-prepend']">
@@ -483,12 +496,14 @@ function toggleMobileSortOrder() {
             :style="props.rowStyle ? props.rowStyle(row, rowIdx) : undefined"
             :class="
               cn(
-                'group transition-colors hover:bg-accent/40 data-[selected=true]:bg-primary/[0.06]',
+                'group transition-colors hover:bg-accent/55 data-[selected=true]:bg-primary/[0.025] data-[selected=true]:hover:bg-accent/65',
+                props.selectable && props.rowClickToggle && 'cursor-pointer',
                 props.rowClass ? props.rowClass(row, rowIdx) : undefined,
               )
             "
+            @click="(e) => handleRowClick(row, e)"
           >
-            <td v-if="props.selectable" class="w-9 px-2.5 py-2.5 align-middle">
+            <td v-if="props.selectable" class="w-9 px-3 py-2 align-middle">
               <Checkbox
                 :model-value="selectedSet.has(getRowId(row))"
                 :disabled="!canSelectRow(row)"
@@ -502,7 +517,7 @@ function toggleMobileSortOrder() {
               :style="formatColStyle(col)"
               :class="
                 cn(
-                  'px-3 py-2.5 align-middle',
+                  'px-3 py-2 align-middle',
                   col.align === 'end'
                     ? 'text-right tabular-nums'
                     : col.align === 'center'

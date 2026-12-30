@@ -16,8 +16,14 @@ import { Tooltip } from "~/components/ui";
 import { useConfigStore } from "@/options/stores/config.ts";
 import { sendMessage } from "@/messages.ts";
 
-const { item } = defineProps<{
+const {
+  item,
+  hideExternalLinks = false,
+  compact = false,
+} = defineProps<{
   item: Partial<ITorrent>;
+  hideExternalLinks?: boolean;
+  compact?: boolean;
 }>();
 
 const { t } = useI18n();
@@ -158,48 +164,48 @@ function getTagPresentation(tag: ITorrentTag): { className: string; style?: CSSP
   if (lower === "2xfree") {
     return {
       className:
-        "border-emerald-500/45 bg-emerald-500/18 text-emerald-700 dark:border-emerald-400/45 dark:bg-emerald-400/20 dark:text-emerald-300 font-semibold",
+        "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-300 font-semibold",
     };
   }
   if (lower === "free") {
     return {
       className:
-        "border-sky-500/45 bg-sky-500/18 text-sky-700 dark:border-sky-400/45 dark:bg-sky-400/20 dark:text-sky-300 font-semibold",
+        "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300 font-semibold",
     };
   }
   if (lower === "2xup" || lower === "1.5xup") {
     return {
       className:
-        "border-lime-500/45 bg-lime-500/16 text-lime-700 dark:border-lime-400/45 dark:bg-lime-400/18 dark:text-lime-300 font-semibold",
+        "border-lime-500/30 bg-lime-500/12 text-lime-700 dark:border-lime-400/35 dark:bg-lime-400/14 dark:text-lime-300 font-semibold",
     };
   }
   if (lower === "2x50%") {
     return {
       className:
-        "border-teal-500/45 bg-teal-500/16 text-teal-700 dark:border-teal-400/45 dark:bg-teal-400/18 dark:text-teal-300 font-semibold",
+        "border-teal-500/30 bg-teal-500/12 text-teal-700 dark:border-teal-400/35 dark:bg-teal-400/14 dark:text-teal-300 font-semibold",
     };
   }
   if (lower === "25%" || lower === "30%" || lower === "35%") {
     return {
       className:
-        "border-violet-500/45 bg-violet-500/16 text-violet-700 dark:border-violet-400/45 dark:bg-violet-400/18 dark:text-violet-300 font-semibold",
+        "border-violet-500/30 bg-violet-500/12 text-violet-700 dark:border-violet-400/35 dark:bg-violet-400/14 dark:text-violet-300 font-semibold",
     };
   }
   if (lower === "50%" || lower === "70%" || lower === "75%") {
     return {
       className:
-        "border-amber-500/45 bg-amber-500/18 text-amber-700 dark:border-amber-400/45 dark:bg-amber-400/20 dark:text-amber-300 font-semibold",
+        "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-300 font-semibold",
     };
   }
   if (lower === "nl.") {
     return {
       className:
-        "border-purple-500/45 bg-purple-500/16 text-purple-700 dark:border-purple-400/45 dark:bg-purple-400/18 dark:text-purple-300 font-semibold",
+        "border-purple-500/30 bg-purple-500/12 text-purple-700 dark:border-purple-400/35 dark:bg-purple-400/14 dark:text-purple-300 font-semibold",
     };
   }
   if (isPromotionTagName(name)) {
     return {
-      className: "border-info/45 bg-info/16 text-info font-semibold",
+      className: "border-info/30 bg-info/12 text-info font-semibold",
     };
   }
 
@@ -207,25 +213,25 @@ function getTagPresentation(tag: ITorrentTag): { className: string; style?: CSSP
   if (lower === "h&r" || lower === "hnr" || lower === "freeload") {
     return {
       className:
-        "border-rose-500/45 bg-rose-500/18 text-rose-700 dark:border-rose-400/45 dark:bg-rose-400/20 dark:text-rose-300 font-semibold",
+        "border-rose-500/30 bg-rose-500/12 text-rose-700 dark:border-rose-400/35 dark:bg-rose-400/15 dark:text-rose-300 font-semibold",
     };
   }
   if (lower === "hot" || name === "热门") {
     return {
       className:
-        "border-amber-500/40 bg-amber-500/16 text-amber-700 dark:border-amber-400/40 dark:bg-amber-400/18 dark:text-amber-300 font-medium",
+        "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:border-amber-400/35 dark:bg-amber-400/14 dark:text-amber-300 font-medium",
     };
   }
   if (lower === "excl." || lower === "vip") {
     return {
       className:
-        "border-orange-500/40 bg-orange-500/15 text-orange-700 dark:border-orange-400/40 dark:bg-orange-400/18 dark:text-orange-300 font-medium",
+        "border-orange-500/30 bg-orange-500/12 text-orange-700 dark:border-orange-400/35 dark:bg-orange-400/14 dark:text-orange-300 font-medium",
     };
   }
   if (name === "官方") {
     return {
       className:
-        "border-blue-500/40 bg-blue-500/15 text-blue-700 dark:border-blue-400/40 dark:bg-blue-400/18 dark:text-blue-300 font-medium",
+        "border-blue-500/30 bg-blue-500/12 text-blue-700 dark:border-blue-400/35 dark:bg-blue-400/14 dark:text-blue-300 font-medium",
     };
   }
 
@@ -260,12 +266,13 @@ function searchByExtId(prefix: string, id: string | number) {
 
 const showCover = computed(() => !!item.cover && configStore.searchEntifyControl.showTorrentCover);
 
+const showExtLinks = computed(() => !hideExternalLinks && (Boolean(item.ext_imdb) || Boolean(item.ext_douban)));
+
 const hasMetaRow = computed(
   () =>
     (configStore.searchEntifyControl.showTorrentTag && visibleTags.value.length > 0) ||
     Boolean(displaySubTitle.value) ||
-    Boolean(item.ext_imdb) ||
-    Boolean(item.ext_douban),
+    showExtLinks.value,
 );
 </script>
 
@@ -302,7 +309,13 @@ const hasMetaRow = computed(
       <div class="min-w-0">
         <a
           :href="item.url || item.link"
-          class="inline text-[13.5px] font-semibold leading-snug text-foreground break-words [overflow-wrap:anywhere] transition-colors hover:text-primary"
+          :title="compact ? String(item.title ?? item.url ?? item.link ?? '') : undefined"
+          :class="
+            cn(
+              'text-[13px] font-medium leading-[1.4] text-foreground transition-colors hover:text-primary',
+              compact ? 'line-clamp-1 break-all' : 'inline break-words [overflow-wrap:anywhere]',
+            )
+          "
           rel="noopener noreferrer nofollow"
           target="_blank"
         >
@@ -310,14 +323,10 @@ const hasMetaRow = computed(
         </a>
       </div>
 
-      <!-- 第二行：紧凑语义彩色微徽章 + 外部评分索引 + 纯净副标题 -->
-      <div v-if="hasMetaRow" class="mt-1 flex min-w-0 flex-col gap-1">
+      <!-- 第二行：克制语义微徽章 + 可选外部索引 + 收敛副标题 -->
+      <div v-if="hasMetaRow" :class="cn('min-w-0 flex flex-col', compact ? 'mt-0.5 gap-0.5' : 'mt-1 gap-1')">
         <div
-          v-if="
-            (configStore.searchEntifyControl.showTorrentTag && displayedTags.length > 0) ||
-            item.ext_imdb ||
-            item.ext_douban
-          "
+          v-if="(configStore.searchEntifyControl.showTorrentTag && displayedTags.length > 0) || showExtLinks"
           class="flex flex-wrap items-center gap-1"
         >
           <template v-if="configStore.searchEntifyControl.showTorrentTag && displayedTags.length > 0">
@@ -332,7 +341,7 @@ const hasMetaRow = computed(
                 :style="getTagPresentation(tag).style"
                 :class="
                   cn(
-                    'group/tag inline-flex h-[19px] items-center gap-0.5 rounded-[5px] border px-1.5 text-[11px] leading-none transition-colors select-none',
+                    'group/tag inline-flex h-[18px] items-center gap-0.5 rounded-[4px] border px-1.5 text-[10.5px] leading-none transition-colors select-none',
                     getTagPresentation(tag).className,
                   )
                 "
@@ -352,7 +361,7 @@ const hasMetaRow = computed(
             <button
               v-if="hasMoreTags"
               type="button"
-              class="inline-flex h-[19px] items-center gap-0.5 rounded-[5px] border border-primary/30 bg-primary/12 px-1.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20 tabular-nums"
+              class="inline-flex h-[18px] items-center gap-0.5 rounded-[4px] border border-primary/25 bg-primary/10 px-1.5 text-[10.5px] font-medium text-primary transition-colors hover:bg-primary/18 tabular-nums"
               @click="tagsExpanded = true"
             >
               <ChevronRight class="size-2.5" />
@@ -361,22 +370,22 @@ const hasMetaRow = computed(
           </template>
 
           <button
-            v-if="item.ext_imdb"
+            v-if="!hideExternalLinks && item.ext_imdb"
             type="button"
-            class="inline-flex h-[19px] items-center gap-1 rounded-[5px] border border-amber-500/30 bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:border-amber-500/50 hover:bg-amber-500/18 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300 tabular-nums"
+            class="inline-flex h-[18px] items-center gap-1 rounded-[4px] border border-amber-500/25 bg-amber-500/8 px-1.5 text-[10.5px] font-medium text-amber-700 transition-colors hover:border-amber-500/45 hover:bg-amber-500/15 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300 tabular-nums"
             @click="searchByExtId('imdb', item.ext_imdb)"
           >
-            <Search class="size-2.5 opacity-70" />
+            <Search class="size-2.5 opacity-65" />
             <span>IMDb {{ item.ext_imdb }}</span>
           </button>
 
           <button
-            v-if="item.ext_douban"
+            v-if="!hideExternalLinks && item.ext_douban"
             type="button"
-            class="inline-flex h-[19px] items-center gap-1 rounded-[5px] border border-emerald-500/30 bg-emerald-500/10 px-1.5 text-[11px] font-medium text-emerald-700 transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/18 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300 tabular-nums"
+            class="inline-flex h-[18px] items-center gap-1 rounded-[4px] border border-emerald-500/25 bg-emerald-500/8 px-1.5 text-[10.5px] font-medium text-emerald-700 transition-colors hover:border-emerald-500/45 hover:bg-emerald-500/15 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300 tabular-nums"
             @click="searchByExtId('douban', item.ext_douban)"
           >
-            <Search class="size-2.5 opacity-70" />
+            <Search class="size-2.5 opacity-65" />
             <span>Douban {{ item.ext_douban }}</span>
           </button>
         </div>
@@ -384,7 +393,7 @@ const hasMetaRow = computed(
         <div
           v-if="displaySubTitle"
           :title="displaySubTitle"
-          class="min-w-0 line-clamp-2 text-xs leading-relaxed text-muted-foreground break-words [overflow-wrap:anywhere]"
+          class="min-w-0 line-clamp-1 text-[11.5px] leading-snug text-muted-foreground/90"
         >
           {{ displaySubTitle }}
         </div>
