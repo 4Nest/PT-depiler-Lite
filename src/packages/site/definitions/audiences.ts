@@ -226,6 +226,170 @@ export const siteMetadata: ISiteMetadata = {
     },
   },
 
+  list: [
+    ...SchemaMetadata.list,
+    {
+      urlPattern: ["/title.php"],
+      mergeSearchSelectors: false,
+      selectors: {
+        rows: {
+          selector: ["table.mc-table > tbody.js-mc-group > tr.js-mc-row", "table.mc-table tr.js-mc-row"],
+          filter: (rows: HTMLElement[] | null): HTMLElement[] => {
+            if (!Array.isArray(rows)) return [];
+            const seen = new Set<string>();
+            return rows.filter((row) => {
+              // 忽略非当前激活 tabpanel 中隐藏的表格行
+              if (row.closest("[role='tabpanel'][hidden]")) return false;
+              const group = row.closest("tbody.js-mc-group") as HTMLElement | null;
+              // 忽略被页面筛选条件隐藏的分组或行，但保留仅因折叠分组而隐藏的行
+              if (group?.hidden) return false;
+              if (row.hidden && group?.getAttribute("data-collapsed") !== "1") return false;
+              const href = row.querySelector("a[href*='download.php?id=']")?.getAttribute("href");
+              if (href) {
+                if (seen.has(href)) return false;
+                seen.add(href);
+              }
+              return true;
+            });
+          },
+        },
+        link: AudiencesBaseLinkQuery,
+        url: {
+          ...AudiencesBaseLinkQuery,
+          filters: [
+            { name: "querystring", args: ["id"] },
+            { name: "prepend", args: ["/details.php?id="] },
+          ],
+        },
+        id: {
+          ...AudiencesBaseLinkQuery,
+          filters: [{ name: "querystring", args: ["id"] }],
+        },
+        title: {
+          selector: ["a.mc-row-link"],
+          text: "",
+          elementProcess: (el: HTMLElement) => (el.getAttribute("title") || el.textContent || "").trim(),
+        },
+        subTitle: {
+          selector: ["div.mc-row-sub"],
+          text: "",
+          elementProcess: (el: HTMLElement) => (el.getAttribute("title") || el.textContent || "").trim(),
+        },
+        category: {
+          selector: [":self"],
+          text: "Other",
+          elementProcess: (row: HTMLElement) => {
+            const heroType = row.ownerDocument?.querySelector(".mc-hero__type")?.textContent?.trim();
+            return heroType || row.dataset?.medium?.trim() || "Other";
+          },
+        },
+        size: {
+          selector: [":self"],
+          text: 0,
+          elementProcess: (row: HTMLElement) => {
+            const rawBytes = row.dataset?.size?.trim();
+            if (rawBytes && /^\d+$/.test(rawBytes)) {
+              return Number(rawBytes);
+            }
+            const sizeText = row.querySelector("span.mc-metric--size")?.textContent?.trim() ?? "";
+            return parseSizeString(sizeText);
+          },
+        },
+        seeders: {
+          text: 0,
+          selector: [".mc-peers-inline .mc-metric--seed", ".mc-peers-inline .mc-metric--dead"],
+          filters: [{ name: "parseNumber" }],
+        },
+        leechers: {
+          text: 0,
+          selector: [".mc-peers-inline .mc-metric--leech"],
+          filters: [{ name: "parseNumber" }],
+        },
+        completed: {
+          text: 0,
+          selector: [".mc-peers-inline .mc-metric--done"],
+          filters: [{ name: "parseNumber" }],
+        },
+        time: {
+          selector: [":self"],
+          elementProcess: (row: HTMLElement) => {
+            const addedTs = row.dataset?.added?.trim();
+            if (addedTs && /^\d+$/.test(addedTs)) {
+              return Number(addedTs);
+            }
+            const timeEl = row.querySelector("time.mc-date");
+            const rawTime =
+              timeEl?.getAttribute("title")?.trim() ||
+              timeEl?.getAttribute("datetime")?.trim() ||
+              timeEl?.textContent?.trim() ||
+              "";
+            return rawTime ? parseValidTimeString(rawTime) : "";
+          },
+        },
+        progress: {
+          text: 0,
+          selector: ["span.mc-pill"],
+          elementProcess: (el: HTMLElement) => {
+            const cls = el.className;
+            const txt = el.textContent?.trim() ?? "";
+            if (cls.includes("mc-pill--ok") || cls.includes("mc-pill--info") || /正在做种|曾经下载/.test(txt)) {
+              return 100;
+            }
+            return 0;
+          },
+        },
+        status: {
+          text: ETorrentStatus.unknown,
+          selector: ["span.mc-pill"],
+          elementProcess: (el: HTMLElement) => {
+            const cls = el.className;
+            const txt = el.textContent?.trim() ?? "";
+            if (cls.includes("mc-pill--ok") || txt.includes("正在做种")) {
+              return ETorrentStatus.seeding;
+            }
+            if (cls.includes("mc-pill--info") || txt.includes("曾经下载")) {
+              return ETorrentStatus.completed;
+            }
+            if (/下载中|正在下载/.test(txt)) {
+              return ETorrentStatus.downloading;
+            }
+            if (/未完成/.test(txt)) {
+              return ETorrentStatus.inactive;
+            }
+            return ETorrentStatus.unknown;
+          },
+        },
+        ext_douban: {
+          selector: [":self"],
+          elementProcess: (row: HTMLElement) =>
+            row.ownerDocument?.querySelector("a[href*='douban.com/subject/']")?.getAttribute("href") ?? "",
+          filters: [{ name: "extDoubanId" }],
+        },
+        ext_imdb: {
+          selector: [":self"],
+          elementProcess: (row: HTMLElement) =>
+            row.ownerDocument?.querySelector("a[href*='imdb.com/title/tt']")?.getAttribute("href") ?? "",
+          filters: [{ name: "extImdbId" }],
+        },
+        keywords: {
+          selector: ["h1.mc-hero__title"],
+          text: "",
+        },
+        tags: [
+          ...SchemaMetadata.search.selectors!.tags!,
+          { name: "官方", selector: "span.mc-spec-tag--team-official", color: "#06c" },
+          { name: "国语", selector: "span.mc-spec-meta:contains('国语')", color: "#f96" },
+          { name: "粤语", selector: "span.mc-spec-meta:contains('粤语')", color: "#f66" },
+          { name: "中字", selector: "span.mc-spec-meta:contains('中字')", color: "#9c0" },
+          { name: "DIY", selector: "span.mc-spec-tag--medium:contains('DIY')", color: "#993" },
+          { name: "Dolby Vision", selector: "span.mc-spec-meta:contains('DV')", color: "#358" },
+          { name: "HDR10+", selector: "span.mc-spec-meta:contains('HDR10+')", color: "#9b5" },
+          { name: "HDR10", selector: "span.mc-spec-meta[title='HDR10']", color: "#9a3" },
+        ],
+      },
+    },
+  ],
+
   detail: {
     ...SchemaMetadata.detail,
     selectors: {
